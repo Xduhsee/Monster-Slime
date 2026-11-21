@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Summon Type RPG · three.js battle prototype</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#07060c;color:#e8e6f2;font:14px/1.35 "Segoe UI",system-ui,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0}.gl{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -65,6 +65,23 @@ label{margin-right:12px}
 .grid3{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}.cols h3{margin:0 0 6px}
 .list .li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:6px 0;border-bottom:1px solid #2c2940}.list .li small{grid-column:1;opacity:.7}.list .li button{grid-column:2;grid-row:1/3}
 #modal .card{max-height:88vh;overflow:auto}.keep{opacity:.8}
+
+html,body{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+#ctl span{pointer-events:auto;cursor:pointer;padding:4px 8px;border:1px solid #333;border-radius:6px;background:rgba(10,8,20,.6);display:inline-block;margin:1px 0}
+#touch{display:none;position:fixed;inset:auto 0 0 0;z-index:4;justify-content:space-between;align-items:flex-end;padding:0 18px calc(18px + env(safe-area-inset-bottom));pointer-events:none}
+#touch button{pointer-events:auto;touch-action:none;background:rgba(20,16,44,.65);border:2px solid rgba(160,150,255,.7);color:#fff;font-weight:800;border-radius:50%}
+#dpad{position:relative;width:170px;height:170px;pointer-events:none}#dpad button{position:absolute;width:62px;height:62px;font-size:24px;padding:0;border-radius:14px}
+#dpad .up{left:54px;top:0}#dpad .dn{left:54px;bottom:0}#dpad .lf{left:0;top:54px}#dpad .rt{right:0;top:54px}
+#tbtn{display:flex;flex-direction:column;align-items:flex-end;gap:10px}#tA{width:92px;height:92px;font-size:34px;background:rgba(74,56,192,.75)!important}#tR,#tM{width:70px;height:44px;border-radius:22px!important;font-size:14px}#tR.on{background:#4a38c0!important}
+body.ui-open #touch{display:none!important}
+@media (pointer:coarse){body[data-mode=world] #touch{display:flex}#whelp{display:none}#wteam{width:150px}.wt small{display:none}}
+@media (pointer:coarse),(max-width:900px){
+ #bottom{grid-template-columns:200px 1fr;height:44vh;min-height:150px;max-height:none;padding:4px;gap:4px}#bottom>.panel:last-child{display:none}
+ #menu{grid-template-columns:1fr 1fr}.mb{padding:8px 8px;min-height:40px}.mb kbd{display:none}.pc{padding:2px 4px;margin-bottom:3px}.pc .nums,.bh{display:none}
+ #tip{display:none}#ctl{top:92px}#top{padding:4px 6px}.tc{width:44px;font-size:9px}#info{font-size:11px}
+ .card{margin:2vh auto;padding:14px 16px}#slimes{grid-template-columns:repeat(2,1fr)}.grid2,.cols{grid-template-columns:1fr}.grid3{grid-template-columns:repeat(2,1fr)}#dlg{bottom:calc(14px + env(safe-area-inset-bottom))}
+ button{min-height:36px}
+}
 </style></head><body>
 <div id="stage"></div>
 <div id="hud" class="screen">
@@ -80,6 +97,7 @@ label{margin-right:12px}
   <div class="sub">Choose a starter slime, explore, battle with your summoned monsters, and tame wild ones to grow your team. Arrow keys / WASD to move, Space to talk, Esc for the menu.</div></div></div>
 <div id="starter" class="screen"><div class="card wide"><h2>Choose your first partner</h2><div class="sub">A slime of any element. It starts at level 5 and follows you around.</div><div id="slimes"></div></div></div>
 <div id="whud"><div id="wtop"><div id="zone"></div><div id="winfo"></div></div><div id="wteam"></div><div id="whelp">Arrows/WASD move · Shift run · Space talk · Esc menu</div></div>
+<div id="touch"><div id="dpad"><button data-d="n" class="up">▲</button><button data-d="w" class="lf">◀</button><button data-d="e" class="rt">▶</button><button data-d="s" class="dn">▼</button></div><div id="tbtn"><button id="tA">A</button><button id="tR">Run</button><button id="tM">Menu</button></div></div>
 <div id="dlg"></div><div id="toast"></div><div id="flash"></div>
 <div id="modal"></div>
 <div id="err"><h2>Could not load three.js</h2><p>This page loads three.js from the jsDelivr CDN, so it needs an internet connection the first time. Check your connection and reload.</p></div>
@@ -1563,6 +1581,17 @@ function refreshWorldHud() {
   $('#wteam').innerHTML = liveTeam().slice(0, 5).map((u) => `<div class="wt">${dot(u.element)}<span>${esc(u.name.split(' ')[0])} <small>Lv${u.level}</small></span>${bar(u.hp, u.max_hp)}</div>`).join('');
 }
 setInterval(() => { if (mode === 'world' && G) refreshWorldHud(); }, 400);
+setInterval(() => { document.body.dataset.mode = mode; document.body.classList.toggle('ui-open', !!dlg || $('#modal').classList.contains('on') || $('#title').classList.contains('on') || $('#starter').classList.contains('on')); }, 120);
+// touch controls
+for (const bt of document.querySelectorAll('#dpad button')) {
+  const d = bt.dataset.d, on = (e) => { e.preventDefault(); try { bt.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } if (!held.includes(d)) held.push(d); syncDir(); }, off = (e) => { e.preventDefault(); const i = held.indexOf(d); if (i >= 0) held.splice(i, 1); syncDir(); };
+  bt.addEventListener('pointerdown', on); bt.addEventListener('pointerup', off); bt.addEventListener('pointercancel', off); bt.addEventListener('lostpointercapture', off);
+}
+$('#tA').addEventListener('pointerdown', (e) => { e.preventDefault(); interact(); });
+$('#tM').addEventListener('pointerdown', (e) => { e.preventDefault(); openMenu(); });
+$('#tR').addEventListener('pointerdown', (e) => { e.preventDefault(); world.input.run = !world.input.run; $('#tR').classList.toggle('on', world.input.run); });
+$('#spd').onclick = () => { view.speed = view.speed === 1 ? 2.2 : 1; $('#spd').textContent = view.speed > 1 ? 'Speed ×2 (F)' : 'Speed ×1 (F)'; };
+$('#auto').onclick = () => { auto = !auto; $('#auto').textContent = auto ? 'Auto ON (A)' : 'Auto off (A)'; if (auto && menuState && b) autoAct(); };
 async function beginNew() {
   const name = ($('#pname').value || 'Hero').trim().slice(0, 14), diff = $('#diff').value; newGame(name, diff); show('none');
   mode = 'intro'; $('#whud').style.display = 'none';

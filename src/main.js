@@ -424,6 +424,17 @@ function refreshWorldHud() {
   $('#wteam').innerHTML = liveTeam().slice(0, 5).map((u) => `<div class="wt">${dot(u.element)}<span>${esc(u.name.split(' ')[0])} <small>Lv${u.level}</small></span>${bar(u.hp, u.max_hp)}</div>`).join('');
 }
 setInterval(() => { if (mode === 'world' && G) refreshWorldHud(); }, 400);
+setInterval(() => { document.body.dataset.mode = mode; document.body.classList.toggle('ui-open', !!dlg || $('#modal').classList.contains('on') || $('#title').classList.contains('on') || $('#starter').classList.contains('on')); }, 120);
+// touch controls
+for (const bt of document.querySelectorAll('#dpad button')) {
+  const d = bt.dataset.d, on = (e) => { e.preventDefault(); try { bt.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } if (!held.includes(d)) held.push(d); syncDir(); }, off = (e) => { e.preventDefault(); const i = held.indexOf(d); if (i >= 0) held.splice(i, 1); syncDir(); };
+  bt.addEventListener('pointerdown', on); bt.addEventListener('pointerup', off); bt.addEventListener('pointercancel', off); bt.addEventListener('lostpointercapture', off);
+}
+$('#tA').addEventListener('pointerdown', (e) => { e.preventDefault(); interact(); });
+$('#tM').addEventListener('pointerdown', (e) => { e.preventDefault(); openMenu(); });
+$('#tR').addEventListener('pointerdown', (e) => { e.preventDefault(); world.input.run = !world.input.run; $('#tR').classList.toggle('on', world.input.run); });
+$('#spd').onclick = () => { view.speed = view.speed === 1 ? 2.2 : 1; $('#spd').textContent = view.speed > 1 ? 'Speed ×2 (F)' : 'Speed ×1 (F)'; };
+$('#auto').onclick = () => { auto = !auto; $('#auto').textContent = auto ? 'Auto ON (A)' : 'Auto off (A)'; if (auto && menuState && b) autoAct(); };
 async function beginNew() {
   const name = ($('#pname').value || 'Hero').trim().slice(0, 14), diff = $('#diff').value; newGame(name, diff); show('none');
   mode = 'intro'; $('#whud').style.display = 'none';
