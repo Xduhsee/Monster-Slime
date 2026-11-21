@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Summon Type RPG · three.js battle prototype</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#07060c;color:#e8e6f2;font:14px/1.35 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}.gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.np{position:absolute;transform:translate(-50%,-100%);min-width:110px;text-align:center;font-size:12px;text-shadow:0 1px 2px #000;pointer-events:auto;padding:2px 4px;border-radius:6px}
+.np .nm{font-weight:600;white-space:nowrap}.np small{opacity:.7;font-weight:400}.np .sk{color:#ffb070}.np em{font-style:normal;background:#a02040;color:#fff;border-radius:3px;padding:0 4px;margin-left:4px;font-size:10px}
+.np .bar,.pc .bar{height:7px;background:#1a1822;border:1px solid #000;border-radius:4px;overflow:hidden;margin:2px 0}
+.bar .hp{display:block;height:100%;background:linear-gradient(#7de06a,#3fa63a)}.foe .bar .hp{background:linear-gradient(#ee6a5a,#a83030)}
+.np.down{opacity:.6}.np .dw{color:#ffd060;font-weight:700}.np .chips i,.chip{display:inline-block;font-style:normal;font-size:10px;font-weight:700;color:#111;border-radius:3px;padding:0 4px;margin:1px;background:#bbb}
+.np .up{color:#ffd35a}.np .dn{color:#9fb4ff}.np.tgt{background:rgba(255,224,96,.12);outline:1px solid #ffe060;cursor:pointer}.np.hov{background:rgba(255,224,96,.3)}
+.ft{position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:26px;color:#fff;text-shadow:0 2px 3px #000,0 0 8px #000;animation:fl 1.2s ease-out forwards;white-space:nowrap}
+.ft.dmg{color:#fff}.ft.strong{color:#ffd040;font-size:34px}.ft.weak{color:#9ab0d0;font-size:20px}.ft.heal{color:#7dff9a}.ft.small{font-size:16px}.ft.burn{color:#ff9040;font-size:20px}
+.ft.skill{font-size:16px;color:#cfe6ff;font-weight:600}.ft.note{font-size:14px;color:#ddd}.ft.status,.ft.buff{font-size:18px;color:#ffe9a0}
+@keyframes fl{0%{opacity:0;margin-top:10px}12%{opacity:1}100%{opacity:0;margin-top:-64px}}
+.screen{display:none;position:fixed;inset:0}.screen.on{display:block}
+#hud{pointer-events:none}#hud>*{pointer-events:auto}
+#top{position:fixed;top:0;left:0;right:0;padding:8px 12px;display:flex;gap:16px;align-items:flex-start;pointer-events:none}
+#top>*{pointer-events:auto}#strip{display:flex;gap:4px}.tc{width:56px;text-align:center;border:1px solid #444;border-radius:6px;background:rgba(10,8,20,.75);padding:3px 0;font-size:10px}
+.tc.ally{border-color:#4a8be0}.tc.foe{border-color:#c05050}.tc.hero{border-color:#80e0ff}.tc.now{box-shadow:0 0 8px #ffe060;border-color:#ffe060}.tc small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px;box-shadow:0 0 5px currentColor}
+#info{margin-left:auto;text-align:right;background:rgba(10,8,20,.75);border:1px solid #333;border-radius:8px;padding:6px 10px;font-size:12px}#info div{margin:2px 0}
+#sp i{display:inline-block;width:9px;height:12px;border:1px solid #6ac;margin-right:2px;border-radius:2px}#sp i.on{background:#6cf}
+#bottom{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:330px minmax(300px,1fr) 330px;gap:8px;padding:8px;height:38vh;min-height:250px;max-height:360px;background:linear-gradient(transparent,rgba(5,4,10,.92) 25%)}
+.panel{background:rgba(14,12,26,.88);border:1px solid #34304a;border-radius:10px;padding:8px;overflow:auto}
+.pc{padding:4px 6px;border:1px solid #2c2940;border-radius:8px;margin-bottom:5px;background:#12101f}.pc.act{border-color:#ffe060}.pc.down{opacity:.65}.pc.bench{opacity:.8;font-size:12px}
+.pc em{color:#ff8a70;font-style:normal;font-weight:700;margin-left:6px}.pc .nums{font-size:11px;opacity:.8}.pc .bar.thin{height:4px}.pc .mp{display:block;height:100%;background:#4a8bff}.pc .xp{height:3px}.pc .xp span{display:block;height:100%;background:#c9a0ff}
+.bh{font-size:11px;text-transform:uppercase;letter-spacing:.1em;opacity:.6;margin:6px 0 3px}.chip.f{background:#ff9040}
+#mtitle{font-weight:600;margin-bottom:6px}#tip{font-size:12px;opacity:.75;min-height:16px;margin-bottom:4px}
+#menu{display:grid;grid-template-columns:1fr 1fr;gap:5px}.mb{display:flex;align-items:center;gap:8px;text-align:left;background:#1c1932;color:#eee;border:1px solid #3a3660;border-radius:8px;padding:7px 9px;cursor:pointer;font:inherit}
+.mb:hover:not(.dis){background:#2a2650;border-color:#8a80ff}.mb.dis{opacity:.4;cursor:default}.mb.strong{border-color:#ffd35a}.mb.back{grid-column:span 2;justify-content:center;background:#16142a}
+kbd{background:#0c0a18;border:1px solid #444;border-radius:4px;padding:0 5px;font-size:11px;min-width:18px;text-align:center}.mb .l{flex:1}.mb .s{font-size:11px;opacity:.7}
+#log{font-size:12px;height:100%;overflow:auto}#log div{padding:1px 0;opacity:.9}#log .good{color:#ffd35a}#log .bad{color:#ff8a8a}#log .ok{color:#8ff0a0}#log .rnd{color:#8aa;opacity:.6}
+#ctl{position:fixed;right:12px;top:100px;font-size:11px;opacity:.8;text-align:right;line-height:1.6;pointer-events:none}
+#banner{position:fixed;left:0;right:0;top:34%;text-align:center;font-size:54px;font-weight:800;letter-spacing:.15em;color:#fff;text-shadow:0 0 20px #8a60ff;opacity:0;pointer-events:none;transition:opacity .4s}#banner.on{opacity:1}#banner.Boss{color:#ff6a5a;text-shadow:0 0 24px #f00}#banner.Alpha{color:#ffd060}
+#setup,#results{background:radial-gradient(circle at 50% 30%,#1c1838,#07060c);overflow:auto}
+.card{max-width:620px;margin:6vh auto;background:rgba(18,16,34,.95);border:1px solid #3a3660;border-radius:14px;padding:22px 26px}.card.wide{max-width:900px}
+h1{margin:0 0 4px;font-size:30px;letter-spacing:.06em}h2{margin:0 0 10px}.sub{opacity:.7;margin-bottom:14px}
+#team{display:grid;gap:8px;margin:12px 0}#team label{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:8px}
+select,input{background:#0e0c1c;color:#eee;border:1px solid #3a3660;border-radius:6px;padding:6px;font:inherit}
+button{font:inherit;color:#eee;background:#241f44;border:1px solid #4a4480;border-radius:8px;padding:8px 14px;cursor:pointer}button:hover:not(:disabled){background:#35306a}button:disabled{opacity:.4;cursor:default}
+button.primary{background:#4a38c0;border-color:#8a7aff;font-weight:700}.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.row small{opacity:.7}.shop{align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0}.xp{padding:3px 0}.xp em{color:#ffd060;font-style:normal}.xp.bad,.bad{color:#ff8a8a}.drops{color:#ffd060;font-size:18px}
+#modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:5}#modal.on{display:block}
+#err{display:none;position:fixed;inset:0;background:#07060c;padding:40px;z-index:9}
+
+.bar{height:7px;background:#1a1822;border:1px solid #000;border-radius:4px;overflow:hidden;margin:2px 0}.bar span{display:block;height:100%}.bar .hp{background:linear-gradient(#7de06a,#3fa63a)}.bar .mp{background:#4a8bff}
+#title,#starter{background:radial-gradient(circle at 50% 30%,#1c3a2a,#07060c);overflow:auto;z-index:3}
+label{margin-right:12px}
+#slimes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+.sc{display:flex;flex-direction:column;gap:4px;text-align:left;border-color:var(--c);padding:10px}.sc:hover{background:#2a2650!important;box-shadow:0 0 12px var(--c)}.sc .blob{width:34px;height:26px;border-radius:50% 50% 40% 40%;background:var(--c);box-shadow:0 0 12px var(--c)}.sc small{opacity:.8}.sc span{font-size:11px;opacity:.75}.sc .mu{color:#ffd35a;opacity:1}
+#whud{display:none;position:fixed;inset:0;pointer-events:none;z-index:1}
+#wtop{position:absolute;top:10px;left:12px;background:rgba(10,8,20,.75);border:1px solid #333;border-radius:8px;padding:6px 12px}#zone{font-weight:700;font-size:16px}#winfo{font-size:12px;opacity:.85}
+#wteam{position:absolute;top:10px;right:12px;display:grid;gap:4px;width:190px}.wt{background:rgba(10,8,20,.75);border:1px solid #333;border-radius:8px;padding:4px 8px;font-size:12px}.wt .bar{height:5px}
+#whelp{position:absolute;bottom:8px;left:12px;font-size:11px;opacity:.6}
+#dlg{display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:min(760px,92vw);background:rgba(14,12,26,.96);border:2px solid #8a80ff;border-radius:12px;padding:14px 18px 16px;z-index:6;cursor:pointer}#dlg.on{display:block}
+#dlg .who{font-weight:800;color:#ffd35a;margin-bottom:4px}#dlg .txt{font-size:16px;min-height:44px;white-space:pre-wrap}#dlg .more{text-align:right;opacity:.6;animation:bl 1s infinite}@keyframes bl{50%{opacity:0}}
+#dlg .opts{display:grid;gap:6px;margin-top:8px}#dlg .opts button{text-align:left}
+#toast{display:none;position:fixed;top:70px;left:50%;transform:translateX(-50%);background:rgba(14,12,26,.95);border:1px solid #8a80ff;border-radius:8px;padding:8px 16px;z-index:7}#toast.on{display:block}
+#flash{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:8;transition:opacity .6s}#flash.on{opacity:1}#flash.out{opacity:0;transition:opacity .5s}
+.card .row.col{flex-direction:column}.mini{opacity:.75;margin-bottom:8px}
+.uc{background:#12101f;border:1px solid #2c2940;border-radius:8px;padding:6px 8px;margin-bottom:6px;font-size:13px}.uc small{opacity:.75;margin-left:4px}.uc .nums{font-size:11px;opacity:.75}.uc.dim{opacity:.35}.uc button{margin-top:4px;padding:3px 10px;font-size:12px}
+.grid3{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}.cols h3{margin:0 0 6px}
+.list .li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:6px 0;border-bottom:1px solid #2c2940}.list .li small{grid-column:1;opacity:.7}.list .li button{grid-column:2;grid-row:1/3}
+#modal .card{max-height:88vh;overflow:auto}.keep{opacity:.8}
+</style></head><body>
+<div id="stage"></div>
+<div id="hud" class="screen">
+  <div id="top"><div id="strip"></div><div id="info"><div id="round"></div><div id="sp"></div><div id="res"></div></div></div>
+  <div id="ctl"><span id="spd">Speed ×1 (F)</span><br><span id="auto">Auto off (A)</span><br>M mute · 1-9 pick · Esc back</div>
+  <div id="banner"></div>
+  <div id="bottom"><div class="panel" id="party"></div><div class="panel"><div id="mtitle"></div><div id="tip"></div><div id="menu"></div></div><div class="panel"><div id="log"></div></div></div>
+</div>
+<div id="title" class="screen"><div class="card"><h1>SUMMON TYPE RPG</h1><div class="sub">Adventure prototype · three.js · built on your game's data and battle rules (read-only inspiration)</div>
+  <div class="row"><label>Your name <input id="pname" maxlength="14" value="Hero" style="width:140px"></label>
+  <label>Difficulty <select id="diff"><option value="casual">Casual (no permadeath)</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label></div>
+  <div class="row"><button id="newgame" class="primary">New adventure</button><button id="cont">Continue</button></div>
+  <div class="sub">Choose a starter slime, explore, battle with your summoned monsters, and tame wild ones to grow your team. Arrow keys / WASD to move, Space to talk, Esc for the menu.</div></div></div>
+<div id="starter" class="screen"><div class="card wide"><h2>Choose your first partner</h2><div class="sub">A slime of any element. It starts at level 5 and follows you around.</div><div id="slimes"></div></div></div>
+<div id="whud"><div id="wtop"><div id="zone"></div><div id="winfo"></div></div><div id="wteam"></div><div id="whelp">Arrows/WASD move · Shift run · Space talk · Esc menu</div></div>
+<div id="dlg"></div><div id="toast"></div><div id="flash"></div>
+<div id="modal"></div>
+<div id="err"><h2>Could not load three.js</h2><p>This page loads three.js from the jsDelivr CDN, so it needs an internet connection the first time. Check your connection and reload.</p></div>
+<script>setTimeout(function(){if(!window.__game){document.getElementById('err').style.display='block';}},6000);</script>
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+/*__CODE__*/
+</script></body></html>
