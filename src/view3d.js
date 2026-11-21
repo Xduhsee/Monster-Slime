@@ -34,7 +34,13 @@ export class View {
     this.renderer.domElement.addEventListener('click', (e) => this.pointer(e, true));
     this.renderer.setAnimationLoop(() => this.frame());
   }
-  resize() { const w = this.el.clientWidth, h = this.el.clientHeight; this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); if (this.world) { this.world.camera.aspect = w / h; this.world.camera.updateProjectionMatrix(); } }
+  resize() {
+    const w = this.el.clientWidth, h = this.el.clientHeight; this.renderer.setSize(w, h);
+    // Battle camera: shift the picture up by half the bottom panel so monsters are not hidden behind it.
+    const bt = document.getElementById('bottom'), off = this.mode === 'battle' && bt ? Math.round(bt.offsetHeight * 0.5) : 0;
+    this.camera.aspect = w / h; if (off) this.camera.setViewOffset(w, h, 0, off, w, h); else this.camera.clearViewOffset(); this.camera.updateProjectionMatrix();
+    if (this.world) { this.world.camera.aspect = w / h; this.world.camera.updateProjectionMatrix(); }
+  }
   makeSparkTexture() {
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
     g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);

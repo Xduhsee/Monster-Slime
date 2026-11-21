@@ -112,8 +112,9 @@ function joinTeam(u) {
   u.is_player = true; u.captured = false; u.rank = ''; u.downed = false; u.downed_rounds_left = -1; u.gold_mult = 1; u.clearStatuses(); u.focus = 0; u.guard = false; u.name = u.name.replace(/ \[.*\]/, '');
   const isNew = !G.tamed.includes(u.creature_id); markSeen(u.creature_id, true);
   if (liveTeam().length < teamSlots()) { G.team.push(u); return { where: 'team', isNew }; }
-  G.box.push(u); return { where: 'box', isNew };
+  restBox(u); G.box.push(u); return { where: 'box', isNew };
 }
+function restBox(u) { u.hp = u.max_hp; u.mp = u.max_mp; }
 function healAll(clearShrink = false) { for (const u of liveTeam()) { u.hp = u.max_hp; u.mp = u.max_mp; if (clearShrink) u.unshrink(5); } }
 function refreshLead() { const lead = liveTeam()[0] || null; if (world.lead !== lead || !world.follower) world.setLead(lead); }
 function shrinkCost() { return liveTeam().filter((u) => u.shrink_stacks > 0).reduce((a, u) => a + u.shrink_stacks * Math.round(15 + 1.5 * u.level), 0); }
@@ -134,7 +135,7 @@ function boxPanel() {
   return new Promise((resolve) => {
     const draw = () => {
       const m = panel(`<h2>Monster Box <small>(Team ${G.team.length}/${teamSlots()} · Box ${G.box.length}/60)</small></h2><div class="cols"><div><h3>Team</h3>${G.team.map((u, i) => unitCard(u, G.team.length > 1 && !u.lost ? `<button data-d="${i}">Send to Box</button>` : '')).join('')}</div><div><h3>Box</h3>${G.box.map((u, i) => unitCard(u, G.team.length < teamSlots() ? `<button data-w="${i}">Add to Team</button>` : '')).join('') || '<p>The Box is empty.</p>'}</div></div><div class="row"><button id="cl">Done</button></div>`);
-      m.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; if (t.id === 'cl') { closePanel(); refreshLead(); resolve(); return; } closePanel(); if (t.dataset.d !== undefined) G.box.push(G.team.splice(+t.dataset.d, 1)[0]); else G.team.push(G.box.splice(+t.dataset.w, 1)[0]); draw(); };
+      m.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; if (t.id === 'cl') { closePanel(); refreshLead(); resolve(); return; } closePanel(); if (t.dataset.d !== undefined) { const mu = G.team.splice(+t.dataset.d, 1)[0]; restBox(mu); G.box.push(mu); } else G.team.push(G.box.splice(+t.dataset.w, 1)[0]); draw(); };
     }; draw();
   });
 }
@@ -264,7 +265,7 @@ async function startBattle(o) {
   ui.beep(300, 0.2); await transition();
   const team = liveTeam(); b = new Battle(team.slice(0, 3), team.slice(3), o.enemies, G.diff, G.inv, { wild: !!o.wild, tamerLevel: tamerLevel(), trainer: o.trainer || null });
   b.can_flee = !(o.noFlee || o.trainer || o.kind === 'Alpha' && false); inBattleCtx = o; auto = false; $('#auto').textContent = 'Auto off (A)';
-  mode = 'battle'; view.mode = 'battle'; view.layer.style.display = 'block'; view.setEnv(o.env || 'dungeon'); view.setup(b);
+  mode = 'battle'; view.mode = 'battle'; view.layer.style.display = 'block'; view.setEnv(o.env || 'dungeon'); view.setup(b); $('#hud').classList.add('on'); view.resize();
   $('#whud').style.display = 'none'; $('#hud').classList.add('on'); $('#log').innerHTML = ''; refreshHud();
   log(o.label || 'Battle start!'); for (const e of o.enemies) markSeen(e.creature_id, false);
   clearTransition(); const bn = $('#banner'); bn.textContent = o.kind === 'Boss' ? 'BOSS' : o.kind === 'Alpha' ? 'ALPHA' : o.kind === 'Trainer' ? 'TRAINER BATTLE' : 'WILD BATTLE'; bn.className = 'on ' + (o.kind === 'Boss' ? 'Boss' : o.kind === 'Alpha' ? 'Alpha' : ''); setTimeout(() => (bn.className = ''), 1300);
@@ -288,7 +289,7 @@ async function finishBattle() {
   for (const s of b.shards) lines.push(`<div class="xp">Memory shard: ${esc(DATA.skills[s.skill].name)} (from ${esc(s.from)})</div>`);
   if (tl) lines.push(`<div class="xp"><em>Your tamer level rose to ${tl}!</em></div>`);
   await new Promise((resolve) => { const m = panel(`<h2>${won ? 'Battle won' : result === 'fled' ? 'Escaped' : 'Defeat'}</h2>${lines.join('')}<div class="row"><button class="primary" id="go">Continue</button></div>`); m.querySelector('#go').onclick = () => { closePanel(); resolve(); }; });
-  await transition(); mode = 'world'; view.mode = 'world'; view.layer.style.display = 'none'; view.clearActors(); $('#hud').classList.remove('on'); $('#whud').style.display = 'block'; refreshLead(); refreshWorldHud();
+  await transition(); mode = 'world'; view.mode = 'world'; view.layer.style.display = 'none'; view.clearActors(); view.resize(); $('#hud').classList.remove('on'); $('#whud').style.display = 'block'; refreshLead(); refreshWorldHud();
   clearTransition(); const r = battleResolve; battleResolve = null; r(result);
 }
 function learnPrompt(u, sid) {
@@ -352,7 +353,7 @@ function showUnit(a) {
   menu(`${dot(a.element)} <b>${esc(a.name)}</b>'s turn`, a.skills.map((sid) => {
     const s = DATA.skills[sid], used = s.once_per_battle && b.once_used[a.uid + ':' + sid], cost = s.mp || 0, tt = s.target || 'enemy', el = s.element || (sid === 'basic_attack' ? '' : a.element);
     return { label: `${s.element ? dot(s.element) : ''}${esc(s.name)}`, sub: `${s.power ? 'Pow ' + s.power : ''} ${cost ? '· MP ' + cost : ''} ${tt === 'all_enemies' || tt === 'all_allies' ? '· ALL' : ''}`, tip: s.desc, dis: a.mp < cost || used, fn: () => skillChosen(a, sid, tt, el) };
-  }), null, 'Pick a skill. ▲ marks a super-effective target.');
+  }).concat([{ label: 'Skip turn', sub: 'wait', tip: 'Do nothing this turn.', fn: () => act(() => b.skipTurn(a)) }]), null, 'Pick a skill. ▲ marks a super-effective target.');
   if (auto) setTimeout(autoAct, 350);
 }
 function skillChosen(a, sid, tt, el) {

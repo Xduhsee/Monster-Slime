@@ -329,6 +329,7 @@ export class Battle {
     if (!this.can_flee) { this.emit('There is no escape from this fight!'); return; }
     if (rnd() < C.FLEE_CHANCE) { this.emit('You escaped!'); this.result = 'fled'; this.beginEnd(); } else this.emit('You failed to escape.');
   }
+  skipTurn(u) { if (this.state !== 'running') return false; this.emit(`${u.name} waits.`); return true; }
   heroPass() { const b = this.sp; this.sp = Math.min(this.sp + C.HERO_PASS_SP, C.SP_MAX); this.emit(`Hero waits and gathers focus (+${this.sp - b} SP).`); }
   applyStatus(t, id) {
     if (!t || !t.active || !ST.IDS.includes(id)) return false;
