@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Summon Type RPG · three.js battle prototype</title>
+<html lang="en"><head><meta charset="utf-8"><title>Summon Type RPG · three.js adventure</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#07060c;color:#e8e6f2;font:14px/1.35 "Segoe UI",system-ui,sans-serif;overflow:hidden}
@@ -82,6 +82,59 @@ body.ui-open #touch{display:none!important}
  .card{margin:2vh auto;padding:14px 16px}#slimes{grid-template-columns:repeat(2,1fr)}.grid2,.cols{grid-template-columns:1fr}.grid3{grid-template-columns:repeat(2,1fr)}#dlg{bottom:calc(14px + env(safe-area-inset-bottom))}
  button{min-height:36px}
 }
+
+/* ===== parchment theme ===== */
+:root{--parch:#ead9ae;--parch2:#dcc690;--ink:#3a2a14;--ink2:#6a5030;--edge:#7a5a2c;--green:#3f6b3a;--green2:#2c4f2a;--gold:#c9962a}
+body{font-family:"Palatino Linotype","Book Antiqua",Palatino,Georgia,serif}
+.panel,.card,#dlg,#info,.tc,#wtop,.wt,.pc,.uc,#toast,#quest,.np{color:var(--ink)}
+.panel{background:linear-gradient(var(--parch),var(--parch2));border:3px solid var(--edge);border-radius:8px;box-shadow:inset 0 0 0 2px #f6ebc8,0 4px 10px rgba(0,0,0,.5)}
+.card{background:linear-gradient(var(--parch),var(--parch2));border:4px solid var(--edge);border-radius:10px;box-shadow:inset 0 0 0 2px #f6ebc8,0 8px 30px rgba(0,0,0,.6)}
+h1,h2{color:#fff;background:linear-gradient(var(--green),var(--green2));margin:-22px -26px 14px;padding:10px 26px;border-radius:6px 6px 0 0;border-bottom:3px solid #1f3a1e;text-shadow:0 2px 0 #1a2e19;letter-spacing:.05em}
+h2 small{color:#d8f0c0;font-weight:400;font-size:13px}h3{color:var(--green2);margin:4px 0}
+.sub,.mini{color:var(--ink2)}
+#bottom{background:linear-gradient(transparent,rgba(30,20,8,.55) 22%)}
+#info{background:linear-gradient(var(--parch),var(--parch2));border:3px solid var(--edge);border-radius:8px}
+.tc{background:var(--parch);border:2px solid var(--edge);border-radius:6px}.tc.ally{border-color:#2f6fd0}.tc.foe{border-color:#b03030}.tc.hero{border-color:#2aa0b0}.tc.now{box-shadow:0 0 0 2px #ffd34a,0 0 10px #ffd34a}
+.tc img{width:22px;height:22px;display:block;margin:0 auto 1px;image-rendering:pixelated}
+.pc,.uc{background:#f3e6c0;border:2px solid #b9985a;border-radius:6px}.pc.act{border-color:#d08a10;box-shadow:0 0 0 2px #ffd34a}
+.bar{background:#5a4528;border:1px solid #2a1c0c}.pc .mp{background:#3d78d8}.pc .xp span{background:#9a6ad0}
+.mb{background:#f3e6c0;color:var(--ink);border:2px solid #b9985a;border-radius:6px}.mb:hover:not(.dis){background:#fff3cc;border-color:#d08a10}.mb.strong{border-color:#3fa84a;box-shadow:inset 0 0 0 1px #3fa84a}.mb.back{background:#e0cf9e}
+kbd{background:#d8c48c;border:1px solid #9a7a40;color:var(--ink)}
+#mtitle{color:var(--green2);font-weight:700}#tip{color:var(--ink2)}
+#log div{opacity:1;color:var(--ink)}#log .good{color:#a06a00;font-weight:700}#log .bad{color:#b02020}#log .ok{color:#2a7a30}#log .rnd{color:#8a7a50}
+select,input{background:#f6ebc8;color:var(--ink);border:2px solid #b9985a}
+button{color:var(--ink);background:linear-gradient(#f3e6c0,#dcc690);border:2px solid var(--edge);border-radius:6px;font-family:inherit}button:hover:not(:disabled){background:#fff3cc}
+button.primary{background:linear-gradient(#5a9a4a,var(--green));color:#fff;border-color:var(--green2);text-shadow:0 1px 0 #1a2e19}
+#modal{background:rgba(20,12,4,.65)}
+#title,#starter,#setup,#results{background:radial-gradient(circle at 50% 30%,#2c5a3a,#0a1a10)}
+#wtop,.wt{background:linear-gradient(var(--parch),var(--parch2));border:2px solid var(--edge);border-radius:8px}
+#zone{color:var(--green2)}#winfo{color:var(--ink2);opacity:1}
+#dlg{background:linear-gradient(var(--parch),var(--parch2));border:4px solid var(--edge);box-shadow:inset 0 0 0 2px #f6ebc8,0 8px 24px rgba(0,0,0,.55);display:none}
+#dlg.on{display:flex;gap:14px;align-items:flex-start}#dlg .body{flex:1;min-width:0}#dlg .face{width:84px;height:84px;image-rendering:pixelated;border:3px solid var(--edge);border-radius:6px;background:#2c4a30;flex:none}
+#dlg .who{color:#fff;background:var(--green);display:inline-block;padding:1px 12px;border-radius:4px;margin:-22px 0 4px -4px;border:2px solid var(--green2);font-size:14px;position:relative;top:0}
+#dlg .txt{font-size:17px}#dlg .opts button{text-align:left;width:100%}
+#toast{background:linear-gradient(var(--parch),var(--parch2));border:3px solid var(--edge)}
+.np{background:rgba(236,220,170,.88);border:2px solid #8a6a38;border-radius:6px}.np.foe{border-color:#8a2a2a}.np.ally{border-color:#2a5a9a}.np .nm{text-shadow:none;color:var(--ink)}.np small{color:var(--ink2)}.np .ei{vertical-align:-3px}
+.np .si{display:inline-flex;position:relative;margin:0 1px}.np .si img{display:block;width:20px;height:20px}.np .si s{position:absolute;right:-2px;bottom:-3px;font-size:10px;font-weight:800;color:#fff;text-decoration:none;text-shadow:0 0 2px #000,0 0 2px #000}
+.np .up{color:#2a8a2a}.np .dn{color:#b03030}.np.tgt{background:rgba(255,236,150,.95);outline:2px solid #d08a10}
+.ft .arr{font-size:.7em;margin-right:2px}.ft .arr.up{color:#7dff7a}.ft .arr.dn{color:#ff9a8a}.ft.strong{color:#ffd040}
+.uc img.ico,.dot+img{vertical-align:-3px}.uc .ei,.li .ei{width:16px;height:16px;vertical-align:-3px;margin-right:3px}
+#touch button{background:rgba(234,217,174,.7);border:3px solid rgba(122,90,44,.9);color:var(--ink)}#tA{background:rgba(63,107,58,.85)!important;color:#fff}
+#quest{position:absolute;top:70px;left:12px;max-width:290px;background:linear-gradient(var(--parch),var(--parch2));border:2px solid var(--edge);border-radius:8px;padding:6px 10px;font-size:12px;pointer-events:none}
+#quest b{color:var(--green2);display:block}#quest:empty{display:none}
+#story{display:none;position:fixed;inset:0;z-index:7;background:radial-gradient(circle at 50% 40%,#2a3a2a,#07100a);cursor:pointer;align-items:center;justify-content:center;flex-direction:column;padding:18px}
+#story.on{display:flex}#story .pg{max-width:680px;width:100%;background:linear-gradient(var(--parch),var(--parch2));border:4px solid var(--edge);border-radius:10px;padding:22px 26px;box-shadow:inset 0 0 0 2px #f6ebc8,0 10px 40px #000;animation:pgin .6s ease-out}
+@keyframes pgin{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+#story .ttl{color:#fff;background:var(--green);margin:-22px -26px 14px;padding:8px 26px;border-radius:6px 6px 0 0;border-bottom:3px solid var(--green2);font-weight:700;letter-spacing:.08em}
+#story .tx{font-size:18px;line-height:1.5;white-space:pre-wrap;color:var(--ink)}#story .nx{text-align:right;color:var(--ink2);font-size:12px;margin-top:10px}
+#story .art{height:150px;image-rendering:pixelated;margin-bottom:8px;filter:drop-shadow(0 4px 6px #000)}
+#story .skip{position:absolute;right:14px;top:12px;opacity:.9}
+#looks{display:flex;gap:10px;margin:8px 0}.look{display:flex;align-items:center;gap:8px;padding:6px 10px}.look img{width:56px;height:56px;image-rendering:pixelated;border:2px solid var(--edge);border-radius:4px;background:#2c4a30}.look.on{background:#fff3cc;border-color:#d08a10;box-shadow:0 0 0 2px #ffd34a}
+.sc{background:linear-gradient(#f3e6c0,#dcc690);border-color:var(--edge);color:var(--ink)}.sc:hover{background:#fff3cc!important;box-shadow:0 0 0 3px var(--c)!important}.sc .art{width:84px;height:84px;image-rendering:pixelated;align-self:center;background:radial-gradient(circle,rgba(0,0,0,.18),transparent 70%)}
+.sc b{display:flex;align-items:center;gap:5px}.sc b img{width:18px;height:18px}.sc .mu{color:#2a7a30}
+.jrnl .st{padding:6px 8px;margin:4px 0;border:2px solid #b9985a;border-radius:6px;background:#f3e6c0}.jrnl .st.done{opacity:.6;border-color:#6a9a5a}.jrnl .st.done b:before{content:"✔ ";color:#2a7a30}.jrnl .st.lock{opacity:.45}.jrnl .st small{display:block;color:var(--ink2)}
+.sprthumb{width:40px;height:40px;image-rendering:pixelated;vertical-align:middle;margin-right:6px}
+@media (pointer:coarse),(max-width:900px){#dlg .face{width:56px;height:56px}#quest{top:56px;max-width:200px;font-size:11px}#story .tx{font-size:16px}}
 </style></head><body>
 <div id="stage"></div>
 <div id="hud" class="screen">
@@ -90,15 +143,16 @@ body.ui-open #touch{display:none!important}
   <div id="banner"></div>
   <div id="bottom"><div class="panel" id="party"></div><div class="panel"><div id="mtitle"></div><div id="tip"></div><div id="menu"></div></div><div class="panel"><div id="log"></div></div></div>
 </div>
-<div id="title" class="screen"><div class="card"><h1>SUMMON TYPE RPG</h1><div class="sub">Adventure prototype · three.js · built on your game's data and battle rules (read-only inspiration)</div>
+<div id="title" class="screen"><div class="card"><h1>SUMMON TYPE RPG</h1><div class="sub">The Moss Tower adventure · three.js · built from your game's data, art and story notes (read-only)</div>
   <div class="row"><label>Your name <input id="pname" maxlength="14" value="Hero" style="width:140px"></label>
   <label>Difficulty <select id="diff"><option value="casual">Casual (no permadeath)</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label></div>
+  <div class="sub" style="margin:6px 0 0">Look (changes only how the hero looks):</div><div id="looks"></div>
   <div class="row"><button id="newgame" class="primary">New adventure</button><button id="cont">Continue</button></div>
-  <div class="sub">Choose a starter slime, explore, battle with your summoned monsters, and tame wild ones to grow your team. Arrow keys / WASD to move, Space to talk, Esc for the menu.</div></div></div>
-<div id="starter" class="screen"><div class="card wide"><h2>Choose your first partner</h2><div class="sub">A slime of any element. It starts at level 5 and follows you around.</div><div id="slimes"></div></div></div>
-<div id="whud"><div id="wtop"><div id="zone"></div><div id="winfo"></div></div><div id="wteam"></div><div id="whelp">Arrows/WASD move · Shift run · Space talk · Esc menu</div></div>
+  <div class="sub">Pick a starter slime, free Briarhold from the Shardrot Order, and climb the Moss Tower. Arrow keys / WASD to move, Space to talk, Esc for the menu. On a tablet, use the on-screen pad.</div></div></div>
+<div id="starter" class="screen"><div class="card wide"><h2>Choose your first partner</h2><div class="sub">A slime of any element. It starts at level 5 and follows you around. Tower 1 is Nature: Fire and Wind hit it hard.</div><div id="slimes"></div></div></div>
+<div id="whud"><div id="wtop"><div id="zone"></div><div id="winfo"></div></div><div id="quest"></div><div id="wteam"></div><div id="whelp">Arrows/WASD move · Shift run · Space talk · Esc menu</div></div>
 <div id="touch"><div id="dpad"><button data-d="n" class="up">▲</button><button data-d="w" class="lf">◀</button><button data-d="e" class="rt">▶</button><button data-d="s" class="dn">▼</button></div><div id="tbtn"><button id="tA">A</button><button id="tR">Run</button><button id="tM">Menu</button></div></div>
-<div id="dlg"></div><div id="toast"></div><div id="flash"></div>
+<div id="dlg"></div><div id="story"></div><div id="toast"></div><div id="flash"></div>
 <div id="modal"></div>
 <div id="err"><h2>Could not load three.js</h2><p>This page loads three.js from the jsDelivr CDN, so it needs an internet connection the first time. Check your connection and reload.</p></div>
 <script>setTimeout(function(){if(!window.__game){document.getElementById('err').style.display='block';}},6000);</script>

@@ -1,13 +1,14 @@
 // 3D battle view (three.js): tilted high-angle dungeon arena, procedural slimes/golems, effects, HTML nameplates.
 import { DATA } from './data.js';
 import { effectiveness, statusLabel } from './engine.js';
+import { spriteTex, sheetFrame, setFrame, elIcon, stIcon, STCOL, facingOf, ELHEX } from './gfx.js';
 
 export const ELCOL = {
   fire: 0xff6a2b, shadow: 0x7a4fd0, lightning: 0xffd93a, earth: 0xa08050, water: 0x3aa0ff, wind: 0x7fe3d0, light: 0xfff0a0,
   nature: 0x5fcf5a, magma: 0xff3d1a, storm: 0x6a8cff, venom: 0x9acd32, ice: 0x9be7ff, mud: 0x7a5a3a, crystal: 0xd070ff,
   life: 0xff8ab8, spirit: 0xc8d8ff, thorn: 0x3a8a3a, metal: 0xb0b8c8, void: 0x401060, sun: 0xffb020,
 };
-export const STATUS_COL = { burn: '#ff7a3a', hex: '#a070ff', stun: '#ffe040', fortify: '#c09060', ward: '#50b0ff', evasion: '#80f0d0', bless: '#fff0a0', regen: '#70e070' };
+export const STATUS_COL = STCOL;
 const ease = { out: (t) => 1 - Math.pow(1 - t, 3), inout: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2), lin: (t) => t };
 
 const SLOTS_P = [[-5.6, 3.2], [-3.2, 4.8], [-0.8, 6.2]];
@@ -92,69 +93,41 @@ export class View {
     pg.setAttribute('position', new T.BufferAttribute(pos, 3)); this.dust = new T.Points(pg, new T.PointsMaterial({ size: 0.07, color: 0xaab0ff, transparent: true, opacity: 0.5, map: this.sparkTex, depthWrite: false })); s.add(this.dust);
   }
   setEnv(name) {
-    const T = this.T, e = { dungeon: [0x07060c, 22, 46, 0xffffff, 0x6070a0, 0.9, 1.0, 0xbfc8ff], tower: [0x0a0612, 22, 46, 0xc0a0e0, 0x7050a0, 0.9, 1.0, 0xd0b0ff], grass: [0x7db0dc, 30, 70, 0x86b865, 0xdff0ff, 1.3, 1.7, 0xfff0d0] }[name] || null; if (!e) return;
+    const T = this.T, e = { dungeon: [0x07060c, 22, 46, 0xffffff, 0x6070a0, 0.9, 1.0, 0xbfc8ff], tower: [0x0a0612, 22, 46, 0xc0a0e0, 0x7050a0, 0.9, 1.0, 0xd0b0ff], grass: [0x7db0dc, 30, 70, 0x86b865, 0xdff0ff, 1.3, 1.7, 0xfff0d0], moss: [0x06140c, 20, 44, 0x9fd88a, 0x60a878, 1.0, 0.95, 0xc8ffc0], corrupt: [0x0c0614, 18, 40, 0xb090c0, 0x7a50a0, 0.9, 0.9, 0xd0a0ff] }[name] || null; if (!e) return;
     this.scene.background = new T.Color(e[0]); this.scene.fog = new T.Fog(e[0], e[1], e[2]); this.floor.material.color.setHex(e[3]);
     this.hemi.color.setHex(e[4]); this.hemi.intensity = e[5]; this.sunL.intensity = e[6]; this.sunL.color.setHex(e[7]);
-    this.dungeon.visible = name !== 'grass'; this.outdoor.visible = name === 'grass'; this.env = name;
+    this.dungeon.visible = name !== 'grass'; this.dust.material.color.setHex(name === 'moss' ? 0x9aff9a : name === 'corrupt' ? 0xc080ff : name === 'grass' ? 0xffffff : 0xaab0ff); this.outdoor.visible = name === 'grass'; this.env = name;
   }
   clearActors() { for (const a of [...this.actors.values()]) this.removeActor(a); this.actors.clear(); this.targetable.clear(); this.activeUnit = null; }
   buildHero() {
-    const T = this.T, g = new T.Group(); g.position.set(HERO_POS[0], 0.25, HERO_POS[1]);
-    const cloak = new T.Mesh(new T.ConeGeometry(0.6, 1.5, 10), new T.MeshStandardMaterial({ color: 0x2b4a9a, roughness: 0.8 })); cloak.position.y = 0.75; cloak.castShadow = true; g.add(cloak);
-    const head = new T.Mesh(new T.SphereGeometry(0.3, 14, 12), new T.MeshStandardMaterial({ color: 0xf0c8a0 })); head.position.y = 1.7; head.castShadow = true; g.add(head);
-    const hair = new T.Mesh(new T.SphereGeometry(0.32, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshStandardMaterial({ color: 0x5a3a20 })); hair.position.y = 1.74; g.add(hair);
-    const staff = new T.Mesh(new T.CylinderGeometry(0.04, 0.04, 2.1, 6), new T.MeshStandardMaterial({ color: 0x6a4a2a })); staff.position.set(0.65, 1.05, 0.1); g.add(staff);
-    const orb = new T.Mesh(new T.SphereGeometry(0.17, 12, 10), new T.MeshBasicMaterial({ color: 0x80e0ff })); orb.position.set(0.65, 2.2, 0.1); g.add(orb);
-    const lt = new T.PointLight(0x80e0ff, 8, 6, 1.5); lt.position.copy(orb.position); g.add(lt);
-    g.rotation.y = 0.9; this.scene.add(g); this.heroObj = { g, orb, lt }; return g;
+    const T = this.T, g = new T.Group(); g.position.set(HERO_POS[0], 0, HERO_POS[1]);
+    this.heroLook = 'male'; this.heroTex = sheetFrame(T, 'male', 0, 2);
+    const sp = new T.Sprite(new T.SpriteMaterial({ map: this.heroTex, transparent: true, alphaTest: 0.05, fog: false })); sp.center.set(0.5, 0.04); sp.scale.set(2.5, 2.5, 1); g.add(sp);
+    const sh = new T.Mesh(new T.CircleGeometry(0.7, 20), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.03; sh.scale.y = 0.6; g.add(sh);
+    const orb = new T.Mesh(new T.SphereGeometry(0.12, 10, 8), new T.MeshBasicMaterial({ color: 0x80e0ff })); orb.position.set(0.9, 2.0, 0.1); orb.visible = false; g.add(orb);
+    const lt = new T.PointLight(0x80e0ff, 5, 6, 1.5); lt.position.set(0.9, 2.0, 0.1); g.add(lt);
+    this.scene.add(g); this.heroObj = { g, orb, lt, sp }; return g;
   }
+  setHeroLook(look) { if (look === this.heroLook) return; this.heroLook = look; this.heroTex = sheetFrame(this.T, look, 0, 2); this.heroObj.sp.material.map = this.heroTex; this.heroObj.sp.material.needsUpdate = true; }
   // ---------- creatures ----------
-  buildCreature(cid, rank) {
+  buildCreature(cid, rank, unit) {
     const T = this.T, c = DATA.creatures[cid], col = new T.Color(ELCOL[c.element] || 0xffffff);
-    const group = new T.Group(), body = new T.Group(); group.add(body); const mats = [], anim = []; let top;
-    const reg = (m, ei = 0.25) => { m.emissive = col.clone(); m.emissiveIntensity = ei; mats.push({ m, base: ei }); return m; };
-    const shadowOn = (o) => { o.castShadow = true; return o; };
-    if (c.line === 'slime') {
-      const mat = reg(new T.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.86, roughness: 0.12, metalness: 0.05 }), 0.3);
-      const b = shadowOn(new T.Mesh(new T.SphereGeometry(0.85, 24, 18), mat)); b.scale.set(1.1, 0.78, 1.1); b.position.y = 0.66; body.add(b);
-      const core = new T.Mesh(new T.SphereGeometry(0.3, 12, 10), new T.MeshBasicMaterial({ color: col.clone().lerp(new T.Color(0xffffff), 0.5), transparent: true, opacity: 0.55 })); core.position.set(0, 0.55, -0.1); body.add(core);
-      for (const sx of [-0.28, 0.28]) {
-        const e = new T.Mesh(new T.SphereGeometry(0.15, 10, 8), new T.MeshBasicMaterial({ color: 0xffffff })); e.position.set(sx, 0.85, 0.78); body.add(e);
-        const p = new T.Mesh(new T.SphereGeometry(0.075, 8, 6), new T.MeshBasicMaterial({ color: 0x101018 })); p.position.set(sx, 0.85, 0.91); body.add(p);
-      }
-      top = 1.3; anim.push((t, ph) => { const k = Math.sin(t * 2.6 + ph) * 0.05; b.scale.set(1.1 - k, 0.78 + k * 1.3, 1.1 - k); });
-    } else {
-      const stone = col.clone().lerp(new T.Color(0x55555f), 0.62);
-      const mk = (w, h, d, x, y, z, ei = 0.08) => { const m = shadowOn(new T.Mesh(new T.BoxGeometry(w, h, d), reg(new T.MeshStandardMaterial({ color: stone, roughness: 0.85 }), ei))); m.position.set(x, y, z); body.add(m); return m; };
-      mk(0.4, 0.55, 0.45, -0.3, 0.28, 0); mk(0.4, 0.55, 0.45, 0.3, 0.28, 0);
-      mk(1.1, 0.95, 0.75, 0, 1.0, 0);
-      mk(0.45, 0.4, 0.5, -0.78, 1.38, 0); mk(0.45, 0.4, 0.5, 0.78, 1.38, 0);
-      const armL = mk(0.32, 0.9, 0.34, -0.82, 0.85, 0.05), armR = mk(0.32, 0.9, 0.34, 0.82, 0.85, 0.05);
-      mk(0.62, 0.55, 0.55, 0, 1.78, 0.02);
-      const glow = new T.MeshBasicMaterial({ color: col.clone().lerp(new T.Color(0xffffff), 0.35) });
-      for (const sx of [-0.14, 0.14]) { const e = new T.Mesh(new T.BoxGeometry(0.12, 0.08, 0.05), glow); e.position.set(sx, 1.8, 0.31); body.add(e); }
-      const core = new T.Mesh(new T.IcosahedronGeometry(0.2, 0), glow); core.position.set(0, 1.05, 0.4); body.add(core);
-      top = 2.2; anim.push((t, ph) => { body.position.y = Math.abs(Math.sin(t * 1.6 + ph)) * 0.05; armL.rotation.x = Math.sin(t * 1.6 + ph) * 0.1; armR.rotation.x = -Math.sin(t * 1.6 + ph) * 0.1; core.scale.setScalar(1 + 0.15 * Math.sin(t * 4 + ph)); });
-    }
-    this.decor(c.element, body, top, col, anim, mats);
-    const scale = rank === 'Boss' ? 1.7 : rank === 'Alpha' ? 1.35 : 1;
-    return { group, body, mats, anim, top, scale };
-  }
-  decor(el, body, top, col, anim, mats) {
-    const T = this.T, add = (o) => { body.add(o); return o; };
-    const bm = (c, o = 1) => new T.MeshBasicMaterial({ color: c, transparent: o < 1, opacity: o });
-    if (el === 'fire') for (let i = 0; i < 3; i++) { const f = add(new T.Mesh(new T.ConeGeometry(0.16 - i * 0.02, 0.5 + i * 0.1, 6), bm(i === 1 ? 0xffd060 : 0xff7a20))); f.position.set((i - 1) * 0.2, top + 0.05, 0); anim.push((t, ph) => { f.scale.y = 1 + 0.3 * Math.sin(t * 9 + ph + i * 2); f.rotation.z = Math.sin(t * 5 + i) * 0.15; }); }
-    else if (el === 'water') { const d = add(new T.Mesh(new T.SphereGeometry(0.2, 12, 10), bm(0x9ad8ff, 0.8))); d.position.y = top + 0.15; const c2 = add(new T.Mesh(new T.ConeGeometry(0.17, 0.35, 10), bm(0x9ad8ff, 0.8))); c2.position.y = top + 0.4; anim.push((t, ph) => { d.position.y = top + 0.15 + Math.sin(t * 2 + ph) * 0.05; c2.position.y = top + 0.4 + Math.sin(t * 2 + ph) * 0.05; }); }
-    else if (el === 'lightning') for (let i = 0; i < 3; i++) { const s = add(new T.Mesh(new T.ConeGeometry(0.09, 0.6, 4), bm(0xfff070))); s.position.set((i - 1) * 0.28, top + 0.1, 0); s.rotation.z = (i - 1) * 0.35; anim.push((t, ph) => { s.visible = Math.sin(t * 14 + ph + i * 3) > -0.5; }); }
-    else if (el === 'earth') for (let i = 0; i < 4; i++) { const r = add(new T.Mesh(new T.DodecahedronGeometry(0.17 + (i % 2) * 0.06, 0), new T.MeshStandardMaterial({ color: 0x7a6040, roughness: 1 }))); r.position.set((i - 1.5) * 0.28, top - 0.05 + (i % 2) * 0.08, (i % 2 ? 0.1 : -0.1)); r.castShadow = true; }
-    else if (el === 'wind') { const r = add(new T.Mesh(new T.TorusGeometry(0.55, 0.035, 6, 24), bm(0xd8fff6, 0.8))); r.rotation.x = Math.PI / 2; r.position.y = top * 0.55; const r2 = add(new T.Mesh(new T.TorusGeometry(0.4, 0.03, 6, 24), bm(0xd8fff6, 0.7))); r2.rotation.x = Math.PI / 2; r2.position.y = top * 0.8; anim.push((t) => { r.rotation.z = t * 2.5; r2.rotation.z = -t * 3; r.position.y = top * 0.55 + Math.sin(t * 2) * 0.06; }); }
-    else if (el === 'light') { const h = add(new T.Mesh(new T.TorusGeometry(0.3, 0.04, 8, 24), bm(0xfff4a0))); h.rotation.x = Math.PI / 2; h.position.y = top + 0.3; anim.push((t) => { h.position.y = top + 0.3 + Math.sin(t * 2) * 0.06; h.rotation.z = t; }); }
-    else if (el === 'nature') for (let i = 0; i < 3; i++) { const l = add(new T.Mesh(new T.SphereGeometry(0.18, 8, 6), new T.MeshStandardMaterial({ color: 0x3fa040 }))); l.scale.set(1, 0.3, 1.8); l.position.set((i - 1) * 0.2, top + 0.05, 0); l.rotation.set(0.5, (i - 1) * 0.9, 0); }
-    else if (el === 'shadow') for (let i = 0; i < 3; i++) { const w = add(new T.Mesh(new T.SphereGeometry(0.1, 8, 6), bm(0xb080ff, 0.8))); anim.push((t, ph) => { const a = t * 1.8 + i * 2.1 + ph; w.position.set(Math.cos(a) * 0.8, top * 0.6 + Math.sin(a * 1.3) * 0.4, Math.sin(a) * 0.8); }); }
-    else if (el === 'life') { const h = add(new T.Mesh(new T.SphereGeometry(0.16, 10, 8), bm(0xffb0d0))); h.position.y = top + 0.2; anim.push((t) => { h.scale.setScalar(1 + 0.2 * Math.sin(t * 5)); }); }
+    const group = new T.Group(), body = new T.Group(); group.add(body); const mats = [], anim = [];
+    const key = unit && unit.spriteId ? unit.spriteId : (c.sprite || cid), tex = spriteTex(T, key);
+    const flip = unit && ((unit.is_player && facingOf(key) === 'L') || (!unit.is_player && facingOf(key) === 'R')) ? -1 : 1;
+    const H = c.line === 'golem' ? 2.9 : 2.6, W = H;
+    const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.04, fog: false })); sp.center.set(0.5, 0.06); sp.scale.set(W * flip, H, 1);
+    const fl = new T.Sprite(new T.SpriteMaterial({ map: tex, color: 0xffffff, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, depthTest: true, fog: false })); fl.center.set(0.5, 0.06); fl.scale.copy(sp.scale); fl.position.z = 0.001;
+    const glow = new T.Sprite(new T.SpriteMaterial({ map: this.sparkTex, color: col, transparent: true, opacity: rank === 'Boss' ? 0.55 : rank === 'Alpha' ? 0.4 : 0.16, blending: T.AdditiveBlending, depthWrite: false, fog: false })); glow.scale.set(H * 1.15, H * 1.0, 1); glow.position.y = H * 0.45; glow.position.z = -0.01;
+    const shadow = new T.Mesh(new T.CircleGeometry(0.95, 24), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.025; shadow.scale.y = 0.55; group.add(shadow);
+    body.add(glow); body.add(sp); body.add(fl);
+    const slime = c.line === 'slime';
+    anim.push((t, ph) => { const k = Math.sin(t * (slime ? 2.6 : 1.7) + ph) * (slime ? 0.05 : 0.025), m = (sp.userData.hurt || 0); sp.scale.set(W * flip * (1 - k + m * 0.1), H * (1 + k * (slime ? 1.3 : 1) - m * 0.1), 1); fl.scale.copy(sp.scale); glow.material.opacity = (rank === 'Boss' ? 0.5 : rank === 'Alpha' ? 0.36 : 0.14) * (0.8 + 0.2 * Math.sin(t * 2 + ph)); });
+    const scale = rank === 'Boss' ? 1.55 : rank === 'Alpha' ? 1.28 : 1;
+    return { group, body, mats, anim, top: H * 0.92, scale, sp, fl, glow, flip, key };
   }
   makeActor(unit, pos, faceTo) {
-    const T = this.T, b = this.buildCreature(unit.creature_id, unit.rank);
+    const T = this.T, b = this.buildCreature(unit.creature_id, unit.rank, unit);
     b.group.position.set(pos[0], 0, pos[1]); b.group.rotation.y = Math.atan2(faceTo[0] - pos[0], faceTo[1] - pos[1]);
     this.scene.add(b.group);
     const ring = new T.Mesh(new T.RingGeometry(0.95, 1.12, 40), new T.MeshBasicMaterial({ color: ELCOL[unit.element] || 0xffffff, transparent: true, opacity: unit.is_player ? 0.8 : 0.45, side: T.DoubleSide }));
@@ -178,7 +151,7 @@ export class View {
     battle.enemies.forEach((u, i) => this.makeActor(u, SLOTS_E[i], SLOTS_P[1]));
   }
   removeActor(a) { this.scene.remove(a.group, a.ring, a.sel); a.np.remove(); this.actors.delete(a.unit); }
-  setDownPose(a, k) { const slime = a.unit.line === 'slime'; a.body.scale.set(1 + (slime ? 0.35 : 0) * k, 1 - (slime ? 0.8 : 0.72) * k, 1 + (slime ? 0.35 : 0) * k); if (!slime) a.body.rotation.z = 0.9 * k; a.body.position.y = 0; for (const m of a.mats) { m.m.emissiveIntensity = m.base * (1 - 0.9 * k); } }
+  setDownPose(a, k) { const slime = a.unit.line === 'slime'; a.sp.material.rotation = (slime ? 0 : 1.25 * a.flip * -1) * k; a.sp.userData.hurt = slime ? 0 : 0; a.body.scale.set(1 + (slime ? 0.3 : 0) * k, 1 - (slime ? 0.55 : 0.05) * k, 1); a.sp.material.color.setRGB(1 - 0.55 * k, 1 - 0.55 * k, 1 - 0.45 * k); a.glow.visible = k < 0.5; a.fl.material.rotation = a.sp.material.rotation; }
   // ---------- tween helpers ----------
   tween(dur, fn, e = ease.lin) { return new Promise((res) => { this.tw.push({ t: 0, dur: Math.max(0.001, dur), fn, e, res }); }); }
   wait(sec) { return this.tween(sec, () => {}); }
@@ -214,13 +187,63 @@ export class View {
     const l = new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color, transparent: true })); this.scene.add(l);
     return this.tween(0.22, (p) => { l.material.opacity = 1 - p; }).then(() => { this.scene.remove(l); l.geometry.dispose(); l.material.dispose(); });
   }
+  beam(pos, color, h = 9) {
+    const T = this.T, m = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, h, 14, 1, true), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })); m.position.set(pos.x, h / 2, pos.z); this.scene.add(m);
+    return this.tween(0.5, (p) => { m.scale.set(1 - p * 0.7, 1, 1 - p * 0.7); m.material.opacity = 0.85 * (1 - p); }, ease.out).then(() => { this.scene.remove(m); m.geometry.dispose(); m.material.dispose(); });
+  }
+  rocks(pos, color = 0x8a7050) {
+    const T = this.T;
+    for (let i = 0; i < 6; i++) {
+      const r = new T.Mesh(new T.DodecahedronGeometry(0.18 + Math.random() * 0.14, 0), new T.MeshStandardMaterial({ color, roughness: 1 })); const a = (i / 6) * 6.283 + Math.random(), d = 0.3 + Math.random() * 0.7;
+      r.position.set(pos.x + Math.cos(a) * d, 0.1, pos.z + Math.sin(a) * d); r.castShadow = true; this.scene.add(r); const vy = 4 + Math.random() * 3;
+      this.tween(0.65, (p) => { r.position.y = 0.1 + vy * p - 9 * p * p * 0.55; r.rotation.x = p * 6; r.rotation.z = p * 4; }).then(() => { this.scene.remove(r); r.geometry.dispose(); r.material.dispose(); });
+    }
+  }
+  slash(pos, color) {
+    const T = this.T;
+    for (let i = 0; i < 2; i++) { const m = new T.Mesh(new T.TorusGeometry(0.9, 0.05, 4, 24, 2.4), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false })); m.position.copy(pos); m.rotation.set(Math.random() - 0.5, Math.random() * 3, Math.random() * 6); this.scene.add(m);
+      this.tween(0.32, (p) => { m.scale.setScalar(0.5 + p * 1.1); m.rotation.z += 0.25; m.material.opacity = 0.95 * (1 - p); }, ease.out).then(() => { this.scene.remove(m); m.geometry.dispose(); m.material.dispose(); }); }
+  }
+  impact(el, t, big = false) {
+    const mid = this.midPos(t), col = ELCOL[el] || 0xffffff, n = big ? 1.6 : 1;
+    switch (el) {
+      case 'fire': case 'magma': case 'sun': this.spark(mid, 0xff7a20, 16 * n, 3.2, 0.7, 0.5); this.spark(mid, 0xffd060, 8 * n, 2, 0.6, 0.3); this.rise(t.pos, 0xff9a30, 10); break;
+      case 'water': case 'mud': this.spark(mid, 0x9ad8ff, 20 * n, 3.4, 0.7, 0.28); this.shockwave(t.pos, 0x7ac0ff, 2.0); this.spark(mid, 0xffffff, 6, 2, 0.4, 0.2); break;
+      case 'lightning': case 'storm': { const top = new this.T.Vector3(mid.x + (Math.random() - 0.5), 7, mid.z); this.bolt(top, mid, col); this.bolt(top.clone().add(new this.T.Vector3(0.6, 0, 0.4)), mid, 0xffffff); this.spark(mid, 0xfff070, 14 * n, 4, 0.4, 0.3); break; }
+      case 'earth': case 'metal': this.rocks(t.pos, el === 'metal' ? 0x9aa0b0 : 0x8a7050); this.shockwave(t.pos, 0xb09060, 2.1); break;
+      case 'wind': this.slash(mid, 0xd8fff6); this.spark(mid, 0xd8fff6, 10, 3.5, 0.5, 0.25); break;
+      case 'nature': case 'thorn': this.spark(mid, 0x5fcf5a, 14 * n, 2.4, 0.9, 0.34, 1.6); this.rise(t.pos, 0x8aff7a, 12); break;
+      case 'light': this.beam(t.pos, 0xfff0a0); this.spark(mid, 0xfff4b0, 14 * n, 3, 0.7, 0.34); break;
+      case 'shadow': case 'void': this.spark(mid, 0x8a50e0, 18 * n, 3, 0.8, 0.36, 0.3); this.shockwave(t.pos, 0x401070, 2.2); break;
+      case 'ice': this.spark(mid, 0xcaf4ff, 18 * n, 3.6, 0.8, 0.22); this.shockwave(t.pos, 0x9be7ff, 1.9); break;
+      case 'venom': this.spark(mid, 0x9acd32, 12 * n, 1.8, 1.0, 0.34, 1.6); this.rise(t.pos, 0x70c030, 10); break;
+      case 'crystal': this.spark(mid, 0xe090ff, 16 * n, 3.4, 0.7, 0.25); this.spark(mid, 0xffffff, 6, 2.4, 0.5, 0.2); break;
+      case 'life': case 'spirit': this.rise(t.pos, 0xffb0d0, 14); this.spark(mid, 0xffd0e0, 10, 2, 0.8, 0.3); break;
+      default: this.spark(mid, col, 14 * n, 3.5, 0.6, 0.45);
+    }
+    this.shockwave(t.pos, col, big ? 2.2 : 1.4);
+  }
+  castFx(el, u) {
+    const col = ELCOL[el] || 0xffffff; this.shockwave(u.pos, col, 1.6); this.rise(u.pos, col, 6);
+    if (el === 'fire' || el === 'magma') this.spark(this.midPos(u), 0xffa040, 8, 2.2, 0.5, 0.3);
+  }
+  async travel(el, u, ta, col) {
+    const a = this.midPos(u).setY(this.midPos(u).y + 0.4), b = this.midPos(ta);
+    if (el === 'lightning' || el === 'storm') return this.bolt(a, b, col);
+    if (el === 'light' || el === 'earth' || el === 'metal' || el === 'wind') { await this.wait(0.12); return; }
+    return this.launch(a, b, col, el, el === 'water' ? 1.6 : 1);
+  }
+  floatHtml(pos, html, cls = '', dy = 0) {
+    const v = pos.clone(); v.y += dy; v.project(this.camera); const r = this.renderer.domElement.getBoundingClientRect();
+    const d = document.createElement('div'); d.className = 'ft ' + cls; d.innerHTML = html; d.style.left = ((v.x + 1) / 2) * r.width + 'px'; d.style.top = ((1 - v.y) / 2) * r.height + 'px'; this.layer.appendChild(d); setTimeout(() => d.remove(), 1500);
+  }
   float(pos, text, cls = '', dy = 0) {
     const v = pos.clone(); v.y += dy; v.project(this.camera); const r = this.renderer.domElement.getBoundingClientRect();
     const d = document.createElement('div'); d.className = 'ft ' + cls; d.textContent = text; d.style.left = ((v.x + 1) / 2) * r.width + 'px'; d.style.top = ((1 - v.y) / 2) * r.height + 'px'; this.layer.appendChild(d); setTimeout(() => d.remove(), 1300);
   }
   headPos(a, extra = 0) { return new this.T.Vector3(a.pos.x, a.top * a.scale * a.shrinkScale + 0.2 + extra, a.pos.z); }
   midPos(a) { return new this.T.Vector3(a.pos.x, a.top * a.scale * a.shrinkScale * 0.5 + 0.1, a.pos.z); }
-  flash(a, color = 0xffffff, power = 1.6) { const c = new this.T.Color(color); const old = a.mats.map((m) => m.m.emissive.clone()); a.mats.forEach((m) => { m.m.emissive.copy(c); m.m.emissiveIntensity = power; }); return this.tween(0.22, (p) => { a.mats.forEach((m, i) => { m.m.emissiveIntensity = power + (m.base - power) * p; m.m.emissive.lerpColors(c, old[i], p); }); }); }
+  flash(a, color = 0xffffff, power = 1.6) { a.fl.material.color.set(color); const k = Math.min(1, power * 0.55); return this.tween(0.26, (p) => { a.fl.material.opacity = k * (1 - p); }); }
   shake(amp = 0.25, t = 0.3) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.max(this.shakeT, t); }
   async launch(from, to, color, element, arc = 1) {
     const T = this.T, m = new T.Mesh(element === 'earth' ? new T.DodecahedronGeometry(0.26, 0) : new T.SphereGeometry(0.24, 12, 10), new T.MeshBasicMaterial({ color })); m.position.copy(from); this.scene.add(m);
@@ -243,33 +266,36 @@ export class View {
           }
           this.float(this.headPos(u, 0.3), sk.name, 'skill');
           await this.tween(0.28, (p) => { u.offset.y = Math.sin(p * Math.PI) * 0.5; });
-          this.shockwave(u.pos, col, 1.6);
-          const jobs = e.targets.map((t, i) => { const ta = act(t); if (!ta) return Promise.resolve(); return this.wait(i * 0.05).then(() => (el === 'lightning' ? this.bolt(this.midPos(u), this.midPos(ta), col) : el === 'light' ? this.bolt(this.midPos(u), this.midPos(ta), col) : this.launch(this.midPos(u).setY(this.midPos(u).y + 0.4), this.midPos(ta), col, el, el === 'earth' ? 2 : 1))); });
+          this.castFx(el, u);
+          const jobs = e.targets.map((t, i) => { const ta = act(t); if (!ta) return Promise.resolve(); return this.wait(i * 0.05).then(() => this.travel(el, u, ta, col)); });
           await Promise.all(jobs);
         } else {
-          this.float(this.headPos(u, 0.3), sk.name, 'skill'); await this.tween(0.3, (p) => { u.offset.y = Math.sin(p * Math.PI) * 0.4; });
+          this.float(this.headPos(u, 0.3), sk.name, 'skill'); this.rise(u.pos, ELCOL[el] || 0xffffff, 8); await this.tween(0.3, (p) => { u.offset.y = Math.sin(p * Math.PI) * 0.4; });
         }
         return;
       }
       case 'hit': {
         const t = act(e.target); if (!t) return; const col = ELCOL[e.skill.element || e.user.element] || 0xffffff;
-        this.flash(t, 0xffffff); this.spark(this.midPos(t), col, 14 + Math.min(14, Math.round(e.dmg / 6)), 3.5, 0.6, 0.45); this.shockwave(t.pos, col, 1.4);
+        const elh = e.skill.element || e.user.element; this.flash(t, 0xffffff); this.impact(elh, t, e.eff > 1 || e.dmg > t.unit.max_hp * 0.3);
+        this.tween(0.3, (p) => { t.sp.userData.hurt = 1 - p; });
+        if (e.shatter) { this.spark(this.midPos(t), 0xcaf4ff, 24, 4, 0.8, 0.26); this.float(this.headPos(t, 0.7), 'SHATTER', 'status'); }
         const big = e.eff > 1 ? 'strong' : e.eff < 1 ? 'weak' : '';
-        this.float(this.headPos(t, 0.2), String(e.dmg) + (e.eff > 1 ? '!' : ''), 'dmg ' + big);
+        this.floatHtml(this.headPos(t, 0.2), `${e.eff > 1 ? '<b class="arr up">▲</b>' : e.eff < 1 ? '<b class="arr dn">▼</b>' : ''}${e.dmg}${e.eff > 1 ? '!' : ''}`, 'dmg ' + big);
         if (e.absorbed) this.float(this.headPos(t, 0.2), `(-${e.absorbed} Ward)`, 'note', 0.5);
         t.dispHp = e.hp; this.ui.beep(e.eff > 1 ? 220 : 160, 0.08);
         if (e.eff > 1 || e.dmg > t.unit.max_hp * 0.3) this.shake(0.3, 0.3); else this.shake(0.1, 0.15);
         const jitter = this.tween(0.3, (p) => { t.offset.x = Math.sin(p * 40) * 0.18 * (1 - p); });
-        await this.wait(e.skill.target === 'all_enemies' ? 0.12 : 0.35); jitter.then(() => (t.offset.x = 0));
+        await this.wait(e.skill.target === 'all_enemies' || e.multi ? 0.12 : 0.35); jitter.then(() => (t.offset.x = 0));
         await this.returnDashers(); return;
       }
       case 'dodge': { const t = act(e.target); if (t) { this.float(this.headPos(t, 0.2), 'Miss', 'note'); await this.tween(0.3, (p) => { t.offset.x = Math.sin(p * Math.PI) * 1.2; }); } await this.returnDashers(); return; }
       case 'heal': { const t = act(e.target); if (!t) return; t.dispHp = e.hp; if (e.quiet) { if (e.amount > 0) this.float(this.headPos(t, 0.1), '+' + e.amount, 'heal small'); return; } this.rise(t.pos, 0x70ff90); this.float(this.headPos(t, 0.2), '+' + e.amount, 'heal'); this.ui.beep(520, 0.1); await this.wait(0.45); return; }
       case 'buff': { const t = act(e.target); if (!t) return; this.shockwave(t.pos, 0x80e0ff, 1.4); this.rise(t.pos, 0x80e0ff, 8); this.float(this.headPos(t, 0.3), e.label, 'buff'); await this.wait(0.35); return; }
-      case 'status': { const t = act(e.target); if (!t) return; this.float(this.headPos(t, 0.5), statusLabel(e.id), 'status'); this.spark(this.midPos(t), new T.Color(STATUS_COL[e.id] || '#fff'), 8, 2); await this.wait(0.3); return; }
+      case 'status': { const t = act(e.target); if (!t) return; const c = new T.Color(STATUS_COL[e.id] || '#fff'); this.floatHtml(this.headPos(t, 0.5), `<img src="${stIcon(e.id)}" width="22" height="22"> ${statusLabel(e.id)}`, 'status'); if (['fortify', 'ward', 'evasion', 'bless', 'regen', 'prism', 'lifeline', 'barbs', 'radiance'].includes(e.id)) { this.rise(t.pos, c, 10); this.shockwave(t.pos, c, 1.5); } else this.spark(this.midPos(t), c, 12, 2.2, 0.8, 0.3); if (e.id === 'freeze') this.spark(this.midPos(t), 0xcaf4ff, 20, 3, 0.9, 0.24); await this.wait(0.3); return; }
+      case 'cleanse': { const t = act(e.target); if (!t) return; this.beam(t.pos, 0xb0ffb0, 11); this.rise(t.pos, 0xc8ffc8, 30); this.shockwave(t.pos, 0x90ff90, 3.2); this.flash(t, 0xb0ffb0, 2.2); this.float(this.headPos(t, 0.6), 'CLEANSED', 'heal'); this.ui.beep(700, 0.3); await this.wait(0.9); return; }
       case 'resist': { const t = act(e.target); if (t) this.float(this.headPos(t, 0.5), 'Resist', 'note'); await this.wait(0.2); return; }
-      case 'stunned': { const t = act(e.target); if (t) { this.float(this.headPos(t, 0.5), 'Stunned!', 'status'); await this.tween(0.4, (p) => { t.offset.x = Math.sin(p * 50) * 0.12 * (1 - p); }); } return; }
-      case 'dot': { const t = act(e.target); if (!t) return; t.dispHp = e.hp; this.float(this.headPos(t, 0.2), String(e.dmg), 'dmg burn'); this.spark(this.midPos(t), 0xff7a20, 8, 2); await this.flash(t, 0xff6a20, 1.0); return; }
+      case 'stunned': { const t = act(e.target); if (t) { this.float(this.headPos(t, 0.5), e.frozen ? 'Frozen!' : 'Stunned!', 'status'); await this.tween(0.4, (p) => { t.offset.x = Math.sin(p * 50) * 0.12 * (1 - p); }); } return; }
+      case 'dot': { const t = act(e.target); if (!t) return; t.dispHp = e.hp; const sc = STATUS_COL[e.status] || '#ff7a20', c = new T.Color(sc); this.float(this.headPos(t, 0.2), String(e.dmg), 'dmg burn'); this.spark(this.midPos(t), c, 8, 2); await this.flash(t, c, 1.0); return; }
       case 'down': {
         const t = act(e.target); if (!t) return; t.dispHp = 0; this.spark(this.midPos(t), ELCOL[t.unit.element] || 0xffffff, 24, 4, 0.9, 0.5); this.ui.beep(110, 0.18);
         if (t.unit.is_player) { t.isDown = true; await this.tween(0.5, (p) => this.setDownPose(t, p), ease.out); }
@@ -315,7 +341,7 @@ export class View {
     if (this.mode === 'world' && this.world) { this.world.update(dt, t); this.renderer.render(this.world.scene, this.world.camera); return; }
     for (const tc of this.torches) { const k = 0.85 + 0.15 * Math.sin(t * 11 + tc.ph) * Math.sin(t * 7 + tc.ph * 2); tc.l.intensity = 28 * k; tc.f.scale.set(k, 0.8 + 0.4 * k, k); }
     this.dust.rotation.y = t * 0.01; this.dust.position.y = Math.sin(t * 0.3) * 0.2;
-    this.heroObj.orb.position.y = 2.2 + Math.sin(t * 2) * 0.06; this.heroObj.lt.position.y = this.heroObj.orb.position.y; this.hero.position.y = 0.25 + Math.sin(t * 1.5) * 0.03;
+    this.heroObj.sp.scale.set(2.5, 2.5 * (1 + Math.sin(t * 2.2) * 0.012), 1); this.heroObj.lt.intensity = 4 + Math.sin(t * 3) * 1.2;
     for (const a of this.actors.values()) {
       if (a.gone) continue; const s = a.scale * a.shrinkScale;
       if (!a.isDown) for (const fn of a.anim) fn(t, a.ph);
@@ -325,13 +351,22 @@ export class View {
       const tgt = this.targetable.has(a.unit), hov = this.hover === a.unit;
       a.sel.visible = tgt; if (tgt) { a.sel.material.opacity = hov ? 1 : 0.55 + 0.25 * Math.sin(t * 6); a.sel.scale.setScalar(a.scale * (hov ? 1.3 : 1.15)); a.sel.rotation.z = t; }
       a.ring.rotation.z = t * 0.6;
+      if (!a.isDown) { const st = a.unit.statuses; let r = 1, g = 1, bl = 1;
+        if (st.freeze) { r = 0.55; g = 0.85; bl = 1.15; } else if (st.erase) { r = g = bl = 0.65; } else if (st.toxin) { r = 0.8; g = 1.1; bl = 0.75; } else if (st.mire) { r = 0.8; g = 0.7; bl = 0.55; } else if (st.stun) { const k = 0.8 + 0.2 * Math.sin(t * 14); r = g = k; }
+        a.sp.material.color.setRGB(r, g, bl);
+        if (Math.random() < dt * 4 * ((st.burn || st.scorch) ? 1 : 0)) this.spark(this.midPos(a), 0xff7a20, 1, 1, 0.5, 0.25);
+        if (Math.random() < dt * 3 * (st.toxin ? 1 : 0)) this.spark(this.midPos(a), 0x9acd32, 1, 0.6, 0.8, 0.22);
+        if (Math.random() < dt * 3 * ((st.bless || st.radiance || st.regen || st.lifeline) ? 1 : 0)) this.rise(a.pos, st.regen ? 0x70e070 : 0xfff0a0, 1);
+        if (Math.random() < dt * 2.5 * (st.static ? 1 : 0)) this.spark(this.midPos(a), 0xffe94a, 2, 2.5, 0.25, 0.2);
+        if (Math.random() < dt * 5 * (a.unit.rank === 'Boss' ? 1 : a.unit.rank === 'Alpha' ? 0.5 : 0)) this.rise(a.pos, ELCOL[a.unit.element] || 0xffffff, 1);
+      }
       this.updatePlate(a, hov);
     }
     // active-turn marker
     if (!this.marker) { this.marker = new T.Mesh(new T.ConeGeometry(0.25, 0.5, 4), new T.MeshBasicMaterial({ color: 0xffe060 })); this.marker.rotation.x = Math.PI; this.scene.add(this.marker); }
     const au = this.activeUnit, aa = au && this.actors.get(au);
     if (aa && !aa.gone) { this.marker.visible = true; this.marker.position.set(aa.pos.x, aa.top * aa.scale * aa.shrinkScale + 0.9 + Math.sin(t * 5) * 0.12, aa.pos.z); this.marker.rotation.y = t * 3; }
-    else if (au && au.is_hero) { this.marker.visible = true; this.marker.position.set(HERO_POS[0], 3.0 + Math.sin(t * 5) * 0.12, HERO_POS[1]); this.marker.rotation.y = t * 3; }
+    else if (au && au.is_hero) { this.marker.visible = true; this.marker.position.set(HERO_POS[0], 3.1 + Math.sin(t * 5) * 0.12, HERO_POS[1]); this.marker.rotation.y = t * 3; }
     else this.marker.visible = false;
     // camera
     this.shakeT = Math.max(0, this.shakeT - dt); const sh = this.shakeT > 0 ? this.shakeAmp * (this.shakeT / 0.3) : (this.shakeAmp = 0);
@@ -345,13 +380,13 @@ export class View {
     if (this.targetable.has(u) && hint) { const e = effectiveness(hint, u.element); mark = e > 1 ? '<b class="up">▲ weak</b>' : e < 1 ? '<b class="dn">▼ resists</b>' : ''; }
     a.dispHp += (u.hp - a.dispHp) * 0 ; const hpPct = Math.max(0, (a.dispHp / u.max_hp) * 100);
     a.shown = (a.shown ?? hpPct) + (hpPct - (a.shown ?? hpPct)) * 0.15;
-    const st = Object.keys(u.statuses).map((k) => `<i style="background:${STATUS_COL[k] || '#888'}" title="${statusLabel(k)}">${statusLabel(k)[0]}${u.statuses[k].left}</i>`).join('') + (u.focus ? `<i style="background:#ff9040">F${u.focus}</i>` : '') + (u.guard ? '<i style="background:#7090c0">G</i>' : '');
-    const sig = [u.name, u.level, Math.round(a.shown), u.shrink_stacks, st, a.isDown, u.downed_rounds_left, mark, this.targetable.has(u), hov].join('|');
+    const st = Object.keys(u.statuses).map((k) => `<i class="si" title="${statusLabel(k)}"><img src="${stIcon(k)}" width="20" height="20"><s>${u.statuses[k].left || ''}</s></i>`).join('') + (u.focus ? `<i style="background:#ff9040">F${u.focus}</i>` : '') + (u.guard ? '<i style="background:#7090c0">G</i>' : '');
+    const sig = [u.name, u.level, u.spriteId, Math.round(a.shown), u.shrink_stacks, st, a.isDown, u.downed_rounds_left, mark, this.targetable.has(u), hov].join('|');
     if (sig !== a.sig) {
       a.sig = sig;
       const tag = u.rank ? `<em>${u.rank}</em>` : '';
       a.np.className = 'np ' + (u.is_player ? 'ally' : 'foe') + (this.targetable.has(u) ? ' tgt' : '') + (hov ? ' hov' : '') + (a.isDown ? ' down' : '');
-      a.np.innerHTML = `<div class="nm">${u.name.replace(/ \[.*\]/, '')} <small>Lv${u.level}</small>${tag}${u.shrink_stacks ? `<small class="sk">⇣${u.shrink_stacks}</small>` : ''}</div><div class="bar"><span class="hp" style="width:${a.shown}%"></span></div>${a.isDown && u.downed_rounds_left > 0 ? `<div class="dw">revive in ${u.downed_rounds_left}</div>` : ''}<div class="chips">${st}${mark}</div>`;
+      a.np.innerHTML = `<div class="nm"><img class="ei" src="${elIcon(u.element, 20)}" width="16" height="16"> ${u.name.replace(/ \[.*\]/, '')} <small>Lv${u.level}</small>${tag}${u.shrink_stacks ? `<small class="sk">⇣${u.shrink_stacks}</small>` : ''}</div><div class="bar"><span class="hp" style="width:${a.shown}%"></span></div>${a.isDown && u.downed_rounds_left > 0 ? `<div class="dw">revive in ${u.downed_rounds_left}</div>` : ''}<div class="chips">${st}${mark}</div>`;
     }
   }
 }

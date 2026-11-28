@@ -2,7 +2,8 @@
 import { DATA } from './data.js';
 import { Unit, Battle, C, effectiveness, statusLabel, xpNeeded, tameChance, tamerXpNeeded } from './engine.js';
 import { View, ELCOL } from './view3d.js';
-import { World, NPC_DEFS, START, INN_FRONT, zoneAt, wildPool } from './world.js';
+import { World, NPC_DEFS, START, INN_FRONT, zoneAt, pickWild } from './world.js';
+import { faceSrc, sprSrc, elIcon } from './gfx.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -21,12 +22,20 @@ world.locked = true;
 
 const creature = (id) => DATA.creatures[id];
 const elName = (e) => (DATA.elements.find((x) => x.id === e) || {}).name || e;
-const dot = (el) => `<span class="dot" style="background:${hex(ELCOL[el])}"></span>`;
+const dot = (el) => `<img class="ei" src="${elIcon(el, 20)}" width="16" height="16" alt="">`;
 const allSpecies = () => Object.values(DATA.creatures).filter((c) => c.tier === 1);
+const thumb = (key) => `<img class="sprthumb" src="${sprSrc(key)}" alt="">`;
+let storyCtl = null, selLook = 'male';
 
 // ---------- game state ----------
-function newGame(name, diff) {
-  G = { name: name || 'Hero', diff, team: [], box: [], inv: { potion: 5, mp_tonic: 2, revive: 1, tame_1: 5 }, gold: 250, essence: 3, prisms: 2, tamerXp: 0, flags: { defeated: {}, boss: false, hints: {}, slot3: false }, seen: [], tamed: [], steps: 0, grassCd: 3 };
+function newGame(name, diff, look) {
+  G = { name: name || 'Hero', diff, look: look || 'male', team: [], box: [], inv: { potion: 5, mp_tonic: 2, revive: 1, tame_1: 5 }, gold: 250, essence: 3, prisms: 2, tamerXp: 0, flags: { defeated: {}, boss: false, hints: {}, slot3: false, chain: { done: {} }, gathered: {}, outposts: {}, freed: {}, towerStage: 0, towerDone: false }, seen: [], tamed: [], steps: 0, grassCd: 3, repel: 0 };
+  world.setLook(G.look); view.setHeroLook(G.look);
+}
+function migrate() {
+  G.look = G.look || 'male'; G.repel = G.repel || 0; const f = G.flags; f.chain = f.chain || { done: {} }; f.gathered = f.gathered || {}; f.outposts = f.outposts || {}; f.freed = f.freed || {}; f.towerStage = f.towerStage || 0;
+  if (f.boss && !f.towerDone) { f.towerDone = true; f.towerStage = 4; }
+  for (const u of [...G.team, ...G.box]) if (!DATA.creatures[u.creature_id]) u.creature_id = 'fire_slime';
 }
 function tamerLevel() { let l = 1, xp = G.tamerXp; while (xp >= tamerXpNeeded(l) && l < 50) { xp -= tamerXpNeeded(l); l++; } return l; }
 function teamSlots() { return 2 + (G.flags.slot3 ? 1 : 0) + (tamerLevel() >= 10 ? 1 : 0) + (tamerLevel() >= 30 ? 1 : 0); }
@@ -38,7 +47,8 @@ function hasSave() { try { return !!localStorage.getItem('summon3d_save'); } cat
 function load() {
   try {
     const j = JSON.parse(localStorage.getItem('summon3d_save')); G = { ...j, team: j.team.map(Unit.fromJSON), box: j.box.map(Unit.fromJSON) };
-    for (const id in G.flags.defeated) world.removeNpc(id); if (G.flags.boss) world.setCrystal('clean');
+    migrate(); world.setLook(G.look); view.setHeroLook(G.look);
+    for (const id in G.flags.defeated) world.removeNpc(id); for (const id in G.flags.gathered) world.removeNpc(id); if (G.flags.towerDone) world.setCrystal('clean'); if (G.flags.freed.first_town) world.clearCamp();
     world.teleport(j.pos.x, j.pos.z, j.pos.dir); return true;
   } catch (e) { return false; }
 }
@@ -46,20 +56,22 @@ function load() {
 // ---------- dialogue ----------
 let dlg = null;
 function dlgEl() { return $('#dlg'); }
-function say(text, who = '') {
+function say(text, who = '', face = '') {
+  if (!face && G && who && who === G.name) face = faceSrc(G.look);
   return new Promise((resolve) => {
     const lines = Array.isArray(text) ? text : [text]; let i = 0, timer = null; lock();
-    const el = dlgEl(); el.className = 'on'; el.innerHTML = `<div class="who"></div><div class="txt"></div><div class="more">▼</div>`;
+    const el = dlgEl(); el.className = 'on'; el.innerHTML = `${face ? `<img class="face" src="${face}" alt="">` : ''}<div class="body"><div class="who"></div><div class="txt"></div><div class="more">▼</div></div>`;
     const txt = el.querySelector('.txt'); el.querySelector('.who').textContent = who; el.querySelector('.who').style.display = who ? 'block' : 'none';
     const start = () => { let n = 0; const s = lines[i]; txt.textContent = ''; dlg.typing = true; clearInterval(timer); timer = setInterval(() => { n += 2; txt.textContent = s.slice(0, n); if (n >= s.length) { clearInterval(timer); dlg.typing = false; } }, 22); };
     dlg = { typing: false, advance() { if (dlg.typing) { clearInterval(timer); txt.textContent = lines[i]; dlg.typing = false; return; } if (i < lines.length - 1) { i++; start(); return; } clearInterval(timer); el.className = ''; dlg = null; unlock(); resolve(); } };
     start(); el.onclick = () => dlg && dlg.advance();
   });
 }
-function choose(text, options, who = '') {
+function choose(text, options, who = '', face = '') {
+  if (!face && G && who && who === G.name) face = faceSrc(G.look);
   return new Promise((resolve) => {
     lock(); const el = dlgEl(); el.className = 'on';
-    el.innerHTML = `<div class="who" style="display:${who ? 'block' : 'none'}">${esc(who)}</div><div class="txt">${esc(text)}</div><div class="opts">${options.map((o, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd> ${esc(o)}</button>`).join('')}</div>`; el.onclick = null;
+    el.innerHTML = `${face ? `<img class="face" src="${face}" alt="">` : ''}<div class="body"><div class="who" style="display:${who ? 'inline-block' : 'none'}">${esc(who)}</div><div class="txt">${esc(text)}</div><div class="opts">${options.map((o, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd> ${esc(o)}</button>`).join('')}</div></div>`; el.onclick = null;
     const done = (i) => { el.className = ''; dlg = null; unlock(); resolve(i); };
     dlg = { choose: done, n: options.length, typing: false, advance() {} };
     el.querySelectorAll('button').forEach((bt) => (bt.onclick = (ev) => { ev.stopPropagation(); done(+bt.dataset.i); }));
@@ -67,6 +79,15 @@ function choose(text, options, who = '') {
 }
 let toastT = null;
 function toast(text, ms = 3200) { const t = $('#toast'); t.textContent = text; t.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => (t.className = ''), ms); }
+function story(pages, title = '', art = '') {
+  return new Promise((resolve) => {
+    let i = 0; const el = $('#story'); lock(); el.className = 'on';
+    const draw = () => { el.innerHTML = `<button class="skip">Skip ▶▶</button><div class="pg">${title ? `<div class="ttl">${esc(title)}</div>` : ''}${art ? `<img class="art" src="${art}" alt="">` : ''}<div class="tx">${esc(pages[i])}</div><div class="nx">${i + 1} / ${pages.length} · click or press Space</div></div>`; el.querySelector('.skip').onclick = (e) => { e.stopPropagation(); done(); }; };
+    const done = () => { el.className = ''; el.innerHTML = ''; storyCtl = null; unlock(); resolve(); };
+    storyCtl = { advance() { if (++i >= pages.length) done(); else draw(); }, skip: done }; el.onclick = () => storyCtl && storyCtl.advance(); draw();
+  });
+}
+function hintCard(id) { if (!G || G.flags.hints['h_' + id]) return; const h = DATA.story.hints.find((x) => x.id === id); if (!h) return; G.flags.hints['h_' + id] = true; toast(`${h.title}: ${h.text}`, 7000); }
 function hintOnce(key, text) { if (G.flags.hints[key]) return Promise.resolve(); G.flags.hints[key] = true; return say(text, 'Hint'); }
 
 // ---------- panels ----------
@@ -75,15 +96,15 @@ const closePanel = () => { const m = $('#modal'); if (m._close) m._close(); };
 const bar = (v, m, cls = 'hp') => `<div class="bar"><span class="${cls}" style="width:${Math.max(0, Math.min(100, (v / Math.max(1, m)) * 100))}%"></span></div>`;
 function unitCard(u, extra = '') {
   const sk = u.skills.filter((s) => s !== 'basic_attack').map((s) => DATA.skills[s].name).join(' · ');
-  return `<div class="uc">${dot(u.element)}<b>${esc(u.name)}</b> <small>Lv${u.level} ${elName(u.element)} ${u.line}${u.shrink_stacks ? ` · shrunk ×${u.shrink_stacks}` : ''}${u.lost ? ' · LOST' : ''}</small>${bar(u.hp, u.max_hp)}<div class="nums">HP ${u.hp}/${u.max_hp} · MP ${u.mp}/${u.max_mp} · XP ${u.level >= 50 ? 'MAX' : u.xp + '/' + xpNeeded(u.level)}</div><div class="nums">${esc(sk)}</div>${extra}</div>`;
+  return `<div class="uc">${thumb(u.spriteId)}${dot(u.element)}<b>${esc(u.name)}</b> <small>Lv${u.level} ${elName(u.element)} ${u.line}${u.shrink_stacks ? ` · shrunk ×${u.shrink_stacks}` : ''}${u.lost ? ' · LOST' : ''}</small>${bar(u.hp, u.max_hp)}<div class="nums">HP ${u.hp}/${u.max_hp} · MP ${u.mp}/${u.max_mp} · XP ${u.level >= 50 ? 'MAX' : u.xp + '/' + xpNeeded(u.level)}</div><div class="nums">${esc(sk)}</div>${extra}</div>`;
 }
 function openMenu() {
   if (mode !== 'world' || locks > 0) return;
   const m = panel(`<h2>Menu</h2><div class="mini">${esc(G.name)} · Tamer Lv ${tamerLevel()} · ${G.gold} Gold · Team slots ${liveTeam().length}/${teamSlots()}</div><div class="row col">
-    <button data-m="team">Team</button><button data-m="bag">Bag</button><button data-m="log">Monster Log</button><button data-m="save">Save game</button><button data-m="help">Controls</button><button data-m="x">Close</button></div>`);
-  m.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; const k = t.dataset.m; closePanel(); if (k === 'team') setTimeout(teamPanel, 0); else if (k === 'bag') setTimeout(bagPanel, 0); else if (k === 'log') setTimeout(logPanel, 0); else if (k === 'save') { toast(save() ? 'Game saved.' : 'Could not save (storage blocked).'); } else if (k === 'help') setTimeout(helpPanel, 0); };
+    <button data-m="team">Team</button><button data-m="bag">Bag</button><button data-m="journal">Journal</button><button data-m="log">Monster Log</button><button data-m="save">Save game</button><button data-m="help">Controls</button><button data-m="x">Close</button></div>`);
+  m.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; const k = t.dataset.m; closePanel(); if (k === 'team') setTimeout(teamPanel, 0); else if (k === 'bag') setTimeout(bagPanel, 0); else if (k === 'log') setTimeout(logPanel, 0); else if (k === 'journal') setTimeout(journalPanel, 0); else if (k === 'save') { toast(save() ? 'Game saved.' : 'Could not save (storage blocked).'); } else if (k === 'help') setTimeout(helpPanel, 0); };
 }
-function helpPanel() { const m = panel(`<h2>Controls</h2><p>Arrow keys / WASD: move (hold Shift to run)<br>Space / Enter / E: talk, read signs<br>Esc / Tab: menu<br>M: mute · F: battle speed · A: auto-play a battle</p><p>Step into tall grass to meet wild monsters. In battle, weaken one, then use <b>Hero → Tame</b> with a Taming Charm (3 SP).</p><div class="row"><button id="cl">Back</button></div>`); m.querySelector('#cl').onclick = closePanel; }
+function helpPanel() { const m = panel(`<h2>Controls</h2><p>Arrow keys / WASD: move (hold Shift to run). On a tablet use the on-screen pad.<br>Space / Enter / E: talk, read signs, pick herbs<br>Esc / Tab: menu (Journal shows your quest steps)<br>M: mute · F: battle speed · A: auto-play a battle</p><p>Step into tall grass to meet wild monsters. In battle, weaken one, then use <b>Hero → Tame</b> with a Taming Charm (3 SP). Corrupted guardians can be <b>Cleansed</b> once they are below 30% HP.</p><div class="row"><button id="cl">Back</button></div>`); m.querySelector('#cl').onclick = closePanel; }
 function teamPanel() {
   const render = () => {
     const m = panel(`<h2>Team <small>(${liveTeam().length}/${teamSlots()} slots · first 3 fight, the rest wait in reserve)</small></h2><div class="grid2">${G.team.map((u, i) => unitCard(u, i > 0 && !u.lost ? `<button data-up="${i}">Move up</button>` : '')).join('')}</div><div class="row"><button id="cl">Back</button></div>`);
@@ -93,8 +114,8 @@ function teamPanel() {
 function bagPanel() {
   const draw = () => {
     const items = Object.keys(G.inv).filter((k) => G.inv[k] > 0);
-    const m = panel(`<h2>Bag <small>${G.gold} Gold · ${G.essence} Essence · ${G.prisms} Prisms</small></h2><div class="list">${items.map((k) => `<div class="li"><b>${DATA.items[k].name}</b> ×${G.inv[k]}<small>${esc(DATA.items[k].desc)}</small>${k === 'potion' || k === 'mp_tonic' ? `<button data-use="${k}">Use</button>` : ''}</div>`).join('') || '<p>Empty.</p>'}</div><div class="row"><button id="cl">Back</button></div>`);
-    m.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; if (t.id === 'cl') return closePanel(); const k = t.dataset.use; closePanel(); pickMonster(`Use ${DATA.items[k].name} on…`, liveTeam(), (u) => { if (k === 'potion') u.hp = Math.min(u.max_hp, u.hp + 60); else u.mp = Math.min(u.max_mp, u.mp + 20); G.inv[k]--; ui.beep(520, 0.1); }, bagPanel); };
+    const m = panel(`<h2>Bag <small>${G.gold} Gold · ${G.essence} Essence · ${G.prisms} Prisms</small></h2><div class="list">${items.map((k) => `<div class="li"><b>${DATA.items[k].name}</b> ×${G.inv[k]}<small>${esc(DATA.items[k].desc)}</small>${k === 'potion' || k === 'mp_tonic' || k === 'repel' ? `<button data-use="${k}">Use</button>` : ''}</div>`).join('') || '<p>Empty.</p>'}</div><div class="row"><button id="cl">Back</button></div>`);
+    m.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; if (t.id === 'cl') return closePanel(); const k = t.dataset.use; closePanel(); if (k === 'repel') { G.inv.repel--; G.repel = 60; ui.beep(520, 0.1); toast('Repel Charm: wild monsters stay away for 60 steps.'); return setTimeout(bagPanel, 0); } pickMonster(`Use ${DATA.items[k].name} on…`, liveTeam(), (u) => { if (k === 'potion') u.hp = Math.min(u.max_hp, u.hp + 60); else u.mp = Math.min(u.max_mp, u.mp + 20); G.inv[k]--; ui.beep(520, 0.1); }, bagPanel); };
   }; draw();
 }
 function pickMonster(title, list, fn, back) {
@@ -103,7 +124,7 @@ function pickMonster(title, list, fn, back) {
 }
 function logPanel() {
   const sp = allSpecies(), tamed = G.tamed.length;
-  const m = panel(`<h2>Monster Log <small>seen ${G.seen.length}/${sp.length} · tamed ${tamed}</small></h2><div class="grid3">${sp.map((c) => `<div class="uc ${G.seen.includes(c.id) ? '' : 'dim'}">${G.seen.includes(c.id) ? `${dot(c.element)}<b>${esc(c.name)}</b><small>${elName(c.element)} ${c.line}</small><div class="nums">${G.tamed.includes(c.id) ? '✔ tamed' : 'seen'}</div>` : '<b>???</b>'}</div>`).join('')}</div><div class="row"><button id="cl">Back</button></div>`);
+  const m = panel(`<h2>Monster Log <small>seen ${G.seen.length}/${sp.length} · tamed ${tamed}</small></h2><div class="grid3">${sp.map((c) => `<div class="uc ${G.seen.includes(c.id) ? '' : 'dim'}">${G.seen.includes(c.id) ? `${thumb(c.sprite || c.id)}${dot(c.element)}<b>${esc(c.name)}</b><small>${elName(c.element)} ${c.line}</small><div class="nums">${G.tamed.includes(c.id) ? '✔ tamed' : 'seen'}</div>` : '<b>???</b>'}</div>`).join('')}</div><div class="row"><button id="cl">Back</button></div>`);
   m.querySelector('#cl').onclick = closePanel;
 }
 
@@ -119,9 +140,73 @@ function healAll(clearShrink = false) { for (const u of liveTeam()) { u.hp = u.m
 function refreshLead() { const lead = liveTeam()[0] || null; if (world.lead !== lead || !world.follower) world.setLead(lead); }
 function shrinkCost() { return liveTeam().filter((u) => u.shrink_stacks > 0).reduce((a, u) => a + u.shrink_stacks * Math.round(15 + 1.5 * u.level), 0); }
 
+// ---------- quests (chain 1: Open the Moss Tower) ----------
+const CH = DATA.story.chain1, ITEM_MAP = { hp_potion_1: 'potion', repel_1: 'repel', mp_potion_1: 'mp_tonic' };
+// told lines for area 1 are this prototype's own wording (the design's chain 1 has none yet)
+const TOLD = {
+  wren: 'Wren rubs her wrist and grins. "You fight like someone who has had to. Mind the road east: the Order\'s grunts hold it now, in those grey-green sashes."',
+  supplies: 'The Alchemist counts out the potions without looking up. "Prices are up. The Order\'s tax. Briarhold pays it twice."',
+  patrol_a: 'The grunt drops his badge of rope and thorn. He does not look angry. He looks relieved to stop.',
+  patrol_b: 'The second grunt says the Order promised him a way to stop being afraid. He says it like a line he was given.',
+  herbs: 'The herbs smell faintly wrong, sweet where they should be sharp. Something in this soil has been fed.',
+  scouts: 'Brack and Skell were told to hold the road until someone better arrived. They have just met that someone.',
+  camp: 'The camp banner comes down. Below on the road, Briarhold\'s gate guards lower their halberds, and a bell nobody dared to ring begins to hum.',
+  charm: 'The charm hums against your belt. Wild monsters will keep their distance, but the tower\'s own will not.',
+  captain: 'Ashgrave lowers her blade. "You are not the first to climb," she says. "You are the first the Moss King has not yet noticed." She steps away from the door.',
+};
+const itemKey = (k) => ITEM_MAP[k] || k;
+function goalMet(g) {
+  if (g.type === 'beat') return g.refs.every((r) => G.flags.defeated[r]);
+  if (g.type === 'have') return (G.inv[itemKey(g.item)] || 0) >= g.n;
+  if (g.type === 'gathered') return Object.keys(G.flags.gathered).length >= g.n;
+  if (g.type === 'outpost') return !!G.flags.outposts[g.id];
+  if (g.type === 'freed') return !!G.flags.freed[g.town];
+  return false;
+}
+const stepAvail = (st) => st.needs.every((n) => G.flags.chain.done[n]);
+let questBusy = false;
+async function questTick(silent = false) {
+  if (!G || questBusy) return; questBusy = true;
+  try {
+    for (let again = true; again;) {
+      again = false;
+      for (const st of CH.steps) {
+        if (G.flags.chain.done[st.id] || !stepAvail(st) || !goalMet(st.goal)) continue;
+        G.flags.chain.done[st.id] = true; again = true;
+        if (!silent) { G.gold += st.gold; ui.beep(700, 0.15); toast(`Quest step done: ${st.title} (+${st.gold} Gold)`, 3800); if (TOLD[st.id] && mode === 'world') await say(TOLD[st.id]); }
+      }
+    }
+  } finally { questBusy = false; refreshQuest(); }
+}
+function currentSteps() { return CH.steps.filter((st) => !G.flags.chain.done[st.id] && stepAvail(st)); }
+function refreshQuest() {
+  const el = $('#quest'); if (!G || !el) return; const cur = currentSteps();
+  if (cur.length) el.innerHTML = `<b>${esc(cur[0].title)}</b>${esc(cur[0].text)}${cur.length > 1 ? `<br><small>+${cur.length - 1} more in the Journal</small>` : ''}`;
+  else if (!G.flags.towerDone) el.innerHTML = `<b>Climb the Moss Tower</b>Guardian ${Math.min(4, G.flags.towerStage + 1)} of 4 waits inside.`;
+  else el.innerHTML = '<b>The Moss Tower is quiet</b>Keep exploring and taming.';
+}
+function journalPanel() {
+  const rows = CH.steps.map((st) => { const d = G.flags.chain.done[st.id], av = stepAvail(st); return `<div class="st ${d ? 'done' : av ? '' : 'lock'}"><b>${esc(st.title)}</b> <small>${d ? 'done' : av ? `${esc(st.text)} · ${st.gold} Gold` : 'locked'}</small></div>`; }).join('');
+  const m = panel(`<h2>Journal <small>${esc(CH.title)}</small></h2><div class="jrnl">${rows}<div class="st ${G.flags.towerDone ? 'done' : ''}"><b>Climb the Moss Tower</b> <small>Four guardians: ${DATA.story.towns[0].boss_names.map(esc).join(', ')}. Guardians cleared: ${G.flags.towerStage}/4</small></div></div><div class="row"><button id="cl">Back</button></div>`);
+  m.querySelector('#cl').onclick = closePanel;
+}
+const FREE_PAGES = [
+  "The Order's guards at the gate do not run, and they do not fight. They stand aside, because no one has told them what to do, and the townsfolk of Briarhold come out of their houses one at a time and look at the road, and then at you, and then at the road again. Nobody cheers. They have learned not to. The rope bridge over the creek has been down for a month, and nobody has dared to put it back up.",
+  "Mayor Hale Penny has been hiding in the granary. She comes out with a ledger and not a speech: the names of eleven people who left with the Order when it paid, and four who did not come back from the briar camp. She reads them aloud. It takes a long time, and the square listens to the whole of it, and when she finishes she closes the ledger and says she does not know yet what to do about the eleven.",
+  "An old woman presses a cutting of briar into your hands, wrapped in a wet cloth. Plant it where you sleep, she says. It will not stop anything. It will remind you. Briar is the thing the Order grafted its rot onto, and she says it grows back anyway, not the same, but alive. She says the Moss Tower will not be quiet until the Moss King is, and she does not say the rest of what she knows.",
+  "The Provisioner reopens at dusk. The first customer buys nothing and stands in the doorway for an hour, looking at the shelves. Briarhold is free, and nobody has said so aloud, and no one will until the Moss Tower is quiet again.",
+];
+async function freeBriarhold() {
+  G.flags.outposts.briar_camp = true; G.flags.freed.first_town = true; world.clearCamp(); await questTick();
+  await story(FREE_PAGES, 'Briarhold is free!');
+  // one-time gift: test values (design: Gold + item bundle, growing by town)
+  G.gold += 200; G.inv.potion = Math.min(10, (G.inv.potion || 0) + 3); G.inv.repel = Math.min(10, (G.inv.repel || 0) + 1);
+  await say(['Gift from Briarhold: 200 Gold, 3 Potions and a Repel Charm.', 'The Alchemist\'s prices have dropped back to normal.'], 'Mayor Hale Penny'); await questTick();
+}
+
 // ---------- towns ----------
 async function enterInn() {
-  lock(); await say('Welcome to the Hearthfarm Inn! Rest your monsters, or manage the Monster Box.', 'Innkeeper');
+  lock(); hintCard('town_save'); await say('Welcome to the Briarhold Inn! Rest your monsters, or manage the Monster Box.', 'Innkeeper');
   for (;;) {
     const sc = shrinkCost(), i = await choose('What would you like?', ['Rest (free: HP and MP)', sc ? `Rest + restore shrunken slimes (${sc} Gold)` : 'Rest + restore shrunken slimes (nobody is shrunk)', 'Monster Box', 'Leave'], 'Innkeeper');
     if (i === 0) { healAll(); ui.beep(620, 0.2); await say('Your monsters are fully rested!', 'Innkeeper'); }
@@ -139,16 +224,17 @@ function boxPanel() {
     }; draw();
   });
 }
-const SHOP = ['potion', 'mp_tonic', 'revive', 'tame_1', 'tame_2', 'tame_3', 'fire_flask', 'shock_bomb', 'hex_powder', 'snare_trap'];
+const SHOP = ['potion', 'mp_tonic', 'revive', 'repel', 'tame_1', 'tame_2', 'tame_3', 'fire_flask', 'shock_bomb', 'hex_powder', 'snare_trap'];
+const price = (k) => Math.round(DATA.items[k].price * (G.flags.freed.first_town ? 1 : 1.2));
 async function enterShop() {
-  lock(); await say('Welcome to the Hearthfarm Shop!', 'Shopkeeper'); unlock();
+  lock(); hintCard('town_stall'); await say(G.flags.freed.first_town ? 'Welcome to the Alchemist\'s stall. Briarhold is free; prices are fair again.' : 'Welcome to the Alchemist\'s stall. The Order\'s tax adds a fifth to everything. Free the Briar camp and it goes.', 'Alchemist'); unlock();
   await new Promise((resolve) => {
     const draw = () => {
-      const m = panel(`<h2>Shop <small>${G.gold} Gold</small></h2><div class="list">${SHOP.map((k) => { const it = DATA.items[k], have = G.inv[k] || 0, cap = it.max_carry || 10; return `<div class="li"><b>${it.name}</b> <small>owned ${have}/${cap}</small><small>${esc(it.desc)}</small><button data-buy="${k}" ${have >= cap || G.gold < it.price ? 'disabled' : ''}>Buy · ${it.price}g</button></div>`; }).join('')}</div><div class="row"><button id="cl">Leave</button></div>`);
-      m.onclick = (e) => { const t = e.target.closest('button'); if (!t || t.disabled) return; if (t.id === 'cl') { closePanel(); resolve(); return; } closePanel(); const k = t.dataset.buy; G.gold -= DATA.items[k].price; G.inv[k] = (G.inv[k] || 0) + 1; ui.beep(500, 0.08); draw(); };
+      const m = panel(`<h2>Shop <small>${G.gold} Gold</small></h2><div class="list">${SHOP.map((k) => { const it = DATA.items[k], have = G.inv[k] || 0, cap = it.max_carry || 10; return `<div class="li"><b>${it.name}</b> <small>owned ${have}/${cap}</small><small>${esc(it.desc)}</small><button data-buy="${k}" ${have >= cap || G.gold < price(k) ? 'disabled' : ''}>Buy · ${price(k)}g</button></div>`; }).join('')}</div><div class="row"><button id="cl">Leave</button></div>`);
+      m.onclick = (e) => { const t = e.target.closest('button'); if (!t || t.disabled) return; if (t.id === 'cl') { closePanel(); resolve(); return; } closePanel(); const k = t.dataset.buy; G.gold -= price(k); G.inv[k] = (G.inv[k] || 0) + 1; ui.beep(500, 0.08); draw(); };
     }; draw();
   });
-  world.teleport(14, 26, 's');
+  world.teleport(14, 26, 's'); questTick();
 }
 async function enterHome() {
   lock(); const i = await choose('Your family farm. It is ruined, but it is home.', ['Rest (free: HP and MP)', 'Save game', 'Leave']);
@@ -163,7 +249,8 @@ async function onArrive(x, z) {
   if (t === 'i') return enterInn(); if (t === 's') return enterShop(); if (t === 'h') return enterHome(); if (t === 'w') return enterTower();
   for (const n of world.npcs) if (world.sees(n)) return trainerChallenge(n);
   if (t === 'g') {
-    G.steps++; await hintOnce('grass', ['You walk into tall grass…', 'Wild monsters hide in tall grass! Weaken one in battle, then use Hero → Tame with a Taming Charm.']);
+    G.steps++; hintCard('road_grass');
+    if (G.repel > 0) { G.repel--; if (G.repel === 0) toast('The Repel Charm wears off.'); return; }
     G.grassCd--; if (G.grassCd <= 0 && Math.random() < 0.15) { G.grassCd = 4; return wildEncounter(); }
   }
 }
@@ -174,23 +261,51 @@ async function interact() {
   lock(); try { await talk(n); } finally { unlock(); }
 }
 const LINES = {
-  villager1: ['Strange things are happening at the Tower of Verdance. Corrupted tamers are experimenting on monsters up there.'],
-  villager2: ['Slimes can\'t die for good, but they shrink if you leave them down too long. Golems? Lose one and it\'s gone forever.', 'Keep a Revive Charm handy!'],
-  kid: ['My slime follows me everywhere! Yours does too, right?'],
-  sign1: ['ROUTE 1 — Tall grass ahead. Wild monsters live here!'],
-  sign2: ['ROUTE 2 — North. Beware the narrow pass: a tamer guards it.'],
-  sign3: ['TOWER OF VERDANCE — The crystal within has been corrupted.'],
+  villager1: ['The Shardrot Order came to Briarhold with sashes the colour of mould. They call themselves the Rotbound, and they call what they do to slimes "mercy".'],
+  villager2: ['Out on the farm road nothing is lost for good: a downed monster comes round again at the Inn. Inside the tower, that stops being true.', 'Keep a Revive Charm handy!'],
+  kid: ['My slime follows me everywhere! Yours does too, right? Mine says the tall grass is loud at night.'],
+  sign1: ['FARM ROAD: tall grass ahead. Rotbound patrols on the road, and a camp past the middle. Travel in pairs.'],
+  sign2: ['BRIAR TRAIL: north. The narrow pass is held by the Order.'],
+  sign3: ['THE MOSS TOWER: the crystal within has gone dim. The Briar camp lies to the south of this lane.'],
+};
+const PRE = {
+  t0: ['You are the one who inherited that old farm? Show me your monster is worth the ground it stands on!'],
+  r0: ['The Shardrot Order holds this road. Nothing personal. Turn around, or learn what rot does to a stubborn thing.'],
+  r1: ['Nobody walks the north trail without the Order\'s say-so. And the Order did not say so.'],
+  r2: ['Halt! The Briar camp is closed to strangers.'],
+  r3: ['Not a step further. We hold this camp for the Order, and the Order does not like to be asked twice.'],
+  r4: ['So you are the farmer who has been breaking my patrols. I am Agent Veil. I run this camp, and I would like to run you off it, kindly.'],
+  r5: ['Captain Ashgrave. I hold the door of the Moss Tower for the Order. The Moss King wants no company, and neither do I.'],
+};
+const POST = {
+  t0: ['Ha! All right. Not bad at all. Watch the road east: the Order came with grey sashes, and they do not ask twice.'],
+  r0: ['Fine. Go. The Order will not thank me for this.'],
+  r1: ['...You hit like someone with something to protect. Go on.'],
+  r2: ['Tell the Agent we tried.'],
+  r3: ['Brack was right. You are not like the others.'],
+  r4: ['The Order will hear of this. It always does. The camp is yours.'],
+  r5: ['The door is yours. Mind the roots. They do not forgive.'],
 };
 async function talk(n) {
-  if (n.id === 'elder') {
-    if (!G.flags.hints.elder1) { G.flags.hints.elder1 = true; await say(['Remember: weaken a wild monster first, then use a Taming Charm. The lower its HP, the better the odds.', 'Only wild monsters can be tamed, not trainers\' monsters, Alphas or the corrupted.', 'Heal at the Inn or at home. The Inn also keeps your Monster Box.'], 'Elder Maro'); }
-    else await say(['Head east along Route 1, then north on Route 2. The tower waits at the end.', `You can field ${teamSlots()} monsters for now. More slots unlock as you grow.`], 'Elder Maro'); return;
+  if (n.id === 'mayor') {
+    const f = G.flags;
+    if (f.towerDone) await say(['The tower is quiet. The windows are open in Briarhold for the first time in a season.', 'The coast road is open now, if you are going. Something in Tidehaven is wrong, and the letters have stopped.'], 'Mayor Hale Penny');
+    else if (f.freed.first_town) await say(['Briarhold is free, and nobody has said so aloud yet. Not until the tower is quiet.', `The Moss Tower is on the ridge. Four guardians wait inside, and you have cleared ${f.towerStage}.`], 'Mayor Hale Penny');
+    else await say(['The Order holds the farm road and the Briar camp, and a Captain sits at the tower door.', 'Open your Journal (Esc) for the next step. Buy potions at the Alchemist, and keep to the road when you are tired.'], 'Mayor Hale Penny');
+    return questTick();
+  }
+  if (n.id === 'oldwoman') {
+    if (G.flags.freed.first_town) await say(['Briar grows back, you know. Not the same, but alive. Plant the cutting where you sleep.', 'The tower will not be quiet until the Moss King is.'], 'Old Woman'); else await say(['Briar is the thing they grafted the rot onto. It grows back anyway.', 'Come and see me when the camp is gone.'], 'Old Woman'); return;
   }
   if (n.kind === 'sign') return say(LINES[n.id], 'Sign');
   if (n.kind === 'npc') return say(LINES[n.id], n.name);
+  if (n.kind === 'spot') {
+    G.flags.gathered[n.id] = true; G.inv.potion = Math.min(10, (G.inv.potion || 0) + 1); world.removeNpc(n.id); ui.beep(640, 0.12); hintCard('road_spot');
+    await say(`You pick the herbs. They smell faintly wrong, sweet where they should be sharp. (+1 Potion, ${Object.keys(G.flags.gathered).length}/3 patches)`); return questTick();
+  }
   if (n.kind === 'trainer') { if (!n.done) return trainerChallenge(n, true); return; }
   if (n.kind === 'alpha') {
-    if (G.flags.defeated.alpha) return;
+    if (G.flags.defeated.alpha) return; hintCard('first_alpha');
     await say(['A huge Boulder Golem glares at you. Its body hums with power: it is an Alpha!', 'Alphas are optional, tough, and cannot be tamed. They drop great rewards, though.'], '');
     const i = await choose('Challenge the Alpha?', ['Fight!', 'Not yet']); if (i === 0) return alphaBattle();
   }
@@ -199,62 +314,83 @@ async function trainerChallenge(n, talked = false) {
   if (n.done || mode !== 'world' || (locks > 0 && !talked)) return; if (!talked) lock();
   try {
     n.bubble.visible = true; ui.beep(900, 0.15); await view.wait(0.6);
-    if (!talked) { const h = world.hero; let tx = n.tx, tz = n.tz; const dx = Math.sign(h.tx - n.tx), dz = Math.sign(h.tz - n.tz); if (Math.abs(h.tx - n.tx) >= Math.abs(h.tz - n.tz)) { tx = h.tx - dx; tz = n.tz + (dz && !dx ? 0 : 0); tz = n.tz; } else { tz = h.tz - dz; tx = n.tx; } await world.walkNpcTo(n, tx, tz); n.dir = Math.abs(h.tx - n.tx) > Math.abs(h.tz - n.tz) ? (h.tx > n.tx ? 'e' : 'w') : (h.tz > n.tz ? 's' : 'n'); }
-    n.bubble.visible = false;
-    const pre = { rina: ['You look like a new tamer! Let\'s see what your monsters can do!'], dorn: ['Nobody passes this narrow trail without beating me!', 'My golem has never lost on this road.'], acolyte: ['The crystal calls to us… and you will not stop its song!', 'Turn back, or be corrupted!'] }[n.id];
-    await say(pre, n.name);
-    const foes = n.team.map(([id, lv]) => Unit.make(id, lv, false)); foes.forEach((f) => (f.name = f.name));
-    const res = await startBattle({ kind: 'Trainer', trainer: n.name, enemies: foes, env: zoneAt(world.hero.tx, world.hero.tz).env, label: `${n.name} wants to battle!` });
+    if (!talked && n.sight > 0) { const h = world.hero; let tx = n.tx, tz = n.tz; const dx = Math.sign(h.tx - n.tx), dz = Math.sign(h.tz - n.tz); if (Math.abs(h.tx - n.tx) >= Math.abs(h.tz - n.tz)) { tx = h.tx - dx; tz = n.tz; } else { tz = h.tz - dz; tx = n.tx; } await world.walkNpcTo(n, tx, tz); n.dir = Math.abs(h.tx - n.tx) > Math.abs(h.tz - n.tz) ? (h.tx > n.tx ? 'e' : 'w') : (h.tz > n.tz ? 's' : 'n'); }
+    n.bubble.visible = false; hintCard(n.rotbound ? 'road_rotbound' : 'road_tamer');
+    await say(PRE[n.id], n.name);
+    const foes = n.team.map(([id, lv]) => Unit.make(id, lv, false));
+    const res = await startBattle({ kind: 'Trainer', trainer: n.name, enemies: foes, env: zoneAt(world.hero.tx, world.hero.tz).env, label: `${n.name} wants to battle!`, diff: 'casual' });
     if (res === 'win') {
       n.done = true; G.flags.defeated[n.id] = true; G.gold += n.gold;
-      const lv = gainTamerXp(n.id === 'acolyte' ? 200 : 100);
-      await say({ rina: ['Wow, you\'re strong! Take this.'], dorn: ['Hmph… the road is yours. You\'ve earned it.'], acolyte: ['The crystal… it was never ours to command…'] }[n.id], n.name);
+      const lv = gainTamerXp(n.id === 'r5' ? 250 : n.id === 'r4' ? 160 : 100);
+      await say(POST[n.id], n.name);
       await say([`You got ${n.gold} Gold!`].concat(lv ? [`Your tamer level rose to ${lv}!`] : []));
-      if (n.id === 'dorn' && !G.flags.slot3) { G.flags.slot3 = true; await say('Team slot 3 unlocked! You can now keep 3 monsters on your team.'); }
-      world.removeNpc(n.id);
+      world.removeNpc(n.id); await questTick();
+      if (n.id === 'r4') await freeBriarhold();
     } else if (res === 'lose') await blackout();
   } finally { if (!talked) unlock(); }
 }
+const GUARDS = [
+  { id: 'verdimant', add: 0, env: 'moss', minions: [['thicketmane', 4]], intro: ['The first guardian is a Verdimant, the mantis-spirit of the lower moss. Its blades are furred with grey rot, and it turns toward you without a sound.'] },
+  { id: 'barbarkon', add: 1, env: 'moss', minions: [['verdivix', 4], ['nature_slime', 4]], intro: ['A treant blocks the stair. Its bark is split by grey graft-lines, and the thorns on its arms weep a sticky ooze.'] },
+  { id: 'ssarkon', add: 2, env: 'corrupt', minions: [['venom_slime', 3], ['shadow_slime', 3]], story: 'nature_38', face: 'hyb_ssarkon_3' },
+  { id: 'verdantine', add: 3, env: 'corrupt', minions: [['nature_slime', 3], ['nature_slime', 3]], story: 'nature_50', face: 'nature_golem', corrupt: true },
+];
+const teamAvg = () => Math.round(liveTeam().reduce((a, u) => a + u.level, 0) / Math.max(1, liveTeam().length));
 async function enterTower() {
   lock();
   try {
-    if (G.flags.boss) { await say('The crystal glows a calm green. The Tower of Verdance is quiet again. (End of the prototype story: keep exploring, tame everything!)'); world.teleport(40, 7, 's'); return; }
-    await say(['The tower door groans open. A corrupted guardian looms inside, the crystal pulsing behind it.', 'There will be no escape from this fight.']);
-    const avg = Math.round(liveTeam().reduce((a, u) => a + u.level, 0) / Math.max(1, liveTeam().length));
-    if (avg < 9) await say('Your team feels underprepared… (recommended: team level 10 or higher)');
-    const i = await choose('Enter the tower?', ['Confront the guardian', 'Back off']);
-    if (i !== 0) { world.teleport(40, 7, 's'); return; }
-    const lv = Math.max(12, avg + 3), boss = Unit.make('shadow_golem', lv, false); boss.name = 'Corrupted ' + boss.name + ' [Boss]'; boss.rank = 'Boss'; boss.gold_mult = 3;
-    const foes = [boss, Unit.make('shadow_slime', lv - 4, false), Unit.make('wind_slime', lv - 4, false)];
-    const res = await startBattle({ kind: 'Boss', enemies: foes, env: 'tower', noFlee: true, label: 'The Corrupted Guardian attacks!' });
-    if (res === 'win') {
-      G.flags.boss = true; world.setCrystal('clean'); const l = gainTamerXp(400);
-      await say(['The corruption fades from the guardian\'s eyes. It bows its head and dissolves into green light.', 'The crystal glows with a calm, clean light. Balance is returning to the land!'], '');
-      await say(['★ Thanks for playing the prototype! ★', 'You can keep exploring, taming monsters and growing your team.'].concat(l ? [`Your tamer level rose to ${l}!`] : []));
-    } else if (res === 'lose') await blackout(); else world.teleport(40, 7, 's');
+    if (G.flags.towerDone) { await say('The crystal glows a calm green. The Moss Tower is quiet again. (Keep exploring, taming and growing your team.)'); world.teleport(40, 7, 's'); return; }
+    if (!G.flags.defeated.r5) { await say('The door will not open. Captain Ashgrave holds it for the Order.'); world.teleport(40, 7, 's'); return; }
+    hintCard('boss_one');
+    await say(G.flags.towerStage ? ['You step back into the Moss Tower. The crystal pulses behind the stair.'] : ['The tower door groans open. Moss on the stair, grey rot in the moss, and the crystal pulsing dimly above.', 'There will be no way to flee from the guardians.']);
+    if (teamAvg() < 9) await say('Your team feels underprepared… (recommended: team level 10 or higher)');
+    const i0 = await choose('Climb the Moss Tower?', [G.flags.towerStage ? `Continue to guardian ${G.flags.towerStage + 1}` : 'Climb', 'Back off']);
+    if (i0 !== 0) { world.teleport(40, 7, 's'); return; }
+    for (let gi = G.flags.towerStage; gi < 4; gi++) {
+      const gd = GUARDS[gi], tw = DATA.story.towns[0], bs = DATA.story.boss_story[gd.story] || {}, nm = tw.boss_names[gi];
+      await say(gd.intro || [bs.intro], '', gd.face ? sprSrc(gd.face) : '');
+      const lv = Math.max(10 + gi * 2, teamAvg() + 2 + gi), boss = Unit.make(gd.id, lv, false);
+      boss.max_hp = Math.round(boss.max_hp * [2.2, 2.6, 1.4, 3.0][gi]); boss.hp = boss.max_hp; boss.attack *= [1.15, 1.25, 1.1, 1.3][gi]; boss.magic *= [1.15, 1.25, 1.1, 1.3][gi];
+      boss.final = true; boss.name = nm + ' [Boss]'; boss.rank = 'Boss'; boss.gold_mult = 3; if (gd.corrupt) { boss.corrupt = true; hintCard('first_corrupted'); }
+      const foes = [boss, ...gd.minions.map(([id, d]) => Unit.make(id, Math.max(5, lv - d), false))];
+      const res = await startBattle({ kind: 'Boss', enemies: foes, env: gd.env, noFlee: true, label: `${nm} attacks!`, tower: true });
+      if (res !== 'win') { if (res === 'lose') await blackout(); else world.teleport(40, 7, 's'); return; }
+      G.flags.towerStage = gi + 1; const l = gainTamerXp(150 + gi * 60); if (l) toast(`Your tamer level rose to ${l}!`);
+      if (gi === 0 && !G.flags.slot3) { G.flags.slot3 = true; await say('The first guardian falls. Team slot 3 unlocked! You can now keep 3 monsters on your team.'); }
+      if (gd.story === 'nature_38') await say([bs.win, bs.clue], 'Mirelle Vask');
+      if (gi < 3) {
+        const c = await choose('The stair continues upward. A landing lies ahead.', ['Climb on', 'Rest on the landing (heal), then climb', 'Leave the tower']);
+        if (c === 2) { world.teleport(40, 7, 's'); return; } if (c === 1) { healAll(); ui.beep(620, 0.2); await say('You rest among the roots. Your team is fully rested.'); }
+      }
+    }
+    const cleansed = !!(b && b.cleansedUnit);
+    G.flags.boss = true; G.flags.towerDone = true; G.flags.cleansed = cleansed; world.setCrystal('clean'); const l = gainTamerXp(400); refreshQuest();
+    await story([DATA.story.boss_story.nature_50[cleansed ? 'cleansed' : 'defeated'], 'The crystal steadies from dim to a calm, clean green. Below on the ridge road, windows open one by one in Briarhold.', 'South along the coast, on the quay of Tidehaven, a bell rope has been cut short a hand\'s breadth below the beam. Somebody had to climb up and do it. The Order is not finished.'], cleansed ? 'The Moss King is cleansed' : 'The Moss King has fallen', sprSrc('nature_golem'));
+    await say(['★ End of the Briarhold chapter ★', 'Keep exploring, taming and growing your team. Tidehaven and the Tide Tower are for another day.'].concat(l ? [`Your tamer level rose to ${l}!`] : []));
+    world.teleport(40, 7, 's');
   } finally { unlock(); }
 }
 async function alphaBattle() {
   const avg = Math.round(liveTeam().reduce((a, u) => a + u.level, 0) / Math.max(1, liveTeam().length));
   const lead = Unit.make('earth_golem', Math.max(7, avg + 3), false); lead.name += ' [Alpha]'; lead.rank = 'Alpha'; lead.gold_mult = 2;
-  const foes = [lead]; for (let i = 0, n = ri(1, 2); i < n; i++) foes.push(Unit.make(pick(wildPool(zoneAt(26, 12)).slimes), Math.max(3, avg - 3), false));
-  const res = await startBattle({ kind: 'Alpha', enemies: foes, env: 'grass', label: 'The Alpha attacks!' });
+  const foes = [lead]; for (let i = 0, n = ri(1, 2); i < n; i++) foes.push(Unit.make(pickWild(zoneAt(26, 12)), Math.max(3, avg - 3), false));
+  const res = await startBattle({ kind: 'Alpha', enemies: foes, env: 'grass', label: 'The Alpha attacks!', diff: 'casual' });
   if (res === 'win') { G.flags.defeated.alpha = true; world.removeNpc('alpha'); G.inv.tame_2 = (G.inv.tame_2 || 0) + 1; const l = gainTamerXp(150); await say(['The Alpha dropped a Silver Charm!'].concat(l ? [`Your tamer level rose to ${l}!`] : [])); }
   else if (res === 'lose') await blackout();
 }
 async function blackout() {
   const half = Math.floor(G.gold / 2); G.gold -= half; healAll();
-  if (!liveTeam().length) { const starter = Unit.make(G.starter || 'fire_slime', 5, true); G.team.push(starter); await say(['All your monsters are gone…', 'Elder Maro finds you and hands you a stray slime to help you start over.']); }
+  if (!liveTeam().length) { const starter = Unit.make(G.starter || 'fire_slime', 5, true); G.team.push(starter); await say(['All your monsters are gone…', 'Mayor Hale Penny finds you and hands you a stray slime to help you start over.']); }
   world.teleport(INN_FRONT.x, INN_FRONT.z, 's'); refreshLead();
   await say(['Your team fell… You blacked out and woke up at the Inn.', `You lost ${half} Gold. Your monsters were healed.`]);
 }
 async function wildEncounter() {
-  lock(); const z = zoneAt(world.hero.tx, world.hero.tz), pool = wildPool(z), size = Math.min(3, liveTeam().length), r = Math.random();
+  lock(); const z = zoneAt(world.hero.tx, world.hero.tz), size = Math.min(3, liveTeam().length), r = Math.random();
   const count = size === 1 ? 1 : size === 2 ? (r < 0.7 ? 1 : 2) : r < 0.6 ? 1 : r < 0.9 ? 2 : 3, foes = [];
   const avg = Math.round(liveTeam().reduce((a, u) => a + u.level, 0) / Math.max(1, liveTeam().length));
-  for (let i = 0; i < count; i++) { const id = Math.random() < pool.golemChance ? pick(pool.golems) : pick(pool.slimes); foes.push(Unit.make(id, Math.max(z.lo, Math.min(z.hi, ri(z.lo, z.hi), avg + 3)), false)); }
+  for (let i = 0; i < count; i++) { const id = pickWild(z); foes.push(Unit.make(id, Math.max(z.lo, Math.min(z.hi, ri(z.lo, z.hi), avg + 3)), false)); }
   foes.forEach((f) => markSeen(f.creature_id, false));
-  try { const res = await startBattle({ kind: 'Random', wild: true, enemies: foes, env: z.env, label: count > 1 ? `Wild monsters appear!` : `A wild ${foes[0].name} appears!` }); if (res === 'lose') await blackout(); } finally { unlock(); }
+  try { const res = await startBattle({ kind: 'Random', wild: true, enemies: foes, env: z.env, label: count > 1 ? `Wild monsters appear!` : `A wild ${foes[0].name} appears!`, diff: 'casual' }); if (res === 'lose') await blackout(); } finally { unlock(); }
 }
 
 // ---------- transitions + battles ----------
@@ -263,13 +399,13 @@ function clearTransition() { $('#flash').className = 'out'; setTimeout(() => ($(
 let battleResolve = null;
 async function startBattle(o) {
   ui.beep(300, 0.2); await transition();
-  const team = liveTeam(); b = new Battle(team.slice(0, 3), team.slice(3), o.enemies, G.diff, G.inv, { wild: !!o.wild, tamerLevel: tamerLevel(), trainer: o.trainer || null });
+  const team = liveTeam(); b = new Battle(team.slice(0, 3), team.slice(3), o.enemies, o.tower ? G.diff : (o.diff || G.diff), G.inv, { wild: !!o.wild, tamerLevel: tamerLevel(), trainer: o.trainer || null });
   b.can_flee = !(o.noFlee || o.trainer || o.kind === 'Alpha' && false); inBattleCtx = o; auto = false; $('#auto').textContent = 'Auto off (A)';
-  mode = 'battle'; view.mode = 'battle'; view.layer.style.display = 'block'; view.setEnv(o.env || 'dungeon'); view.setup(b); $('#hud').classList.add('on'); view.resize();
+  mode = 'battle'; view.mode = 'battle'; view.layer.style.display = 'block'; view.setHeroLook(G.look); view.setEnv(o.env || 'dungeon'); view.setup(b); $('#hud').classList.add('on'); view.resize();
   $('#whud').style.display = 'none'; $('#hud').classList.add('on'); $('#log').innerHTML = ''; refreshHud();
   log(o.label || 'Battle start!'); for (const e of o.enemies) markSeen(e.creature_id, false);
   clearTransition(); const bn = $('#banner'); bn.textContent = o.kind === 'Boss' ? 'BOSS' : o.kind === 'Alpha' ? 'ALPHA' : o.kind === 'Trainer' ? 'TRAINER BATTLE' : 'WILD BATTLE'; bn.className = 'on ' + (o.kind === 'Boss' ? 'Boss' : o.kind === 'Alpha' ? 'Alpha' : ''); setTimeout(() => (bn.className = ''), 1300);
-  if (o.wild) await Promise.resolve(); advance();
+  hintCard('first_fight'); advance();
   return new Promise((resolve) => { battleResolve = resolve; });
 }
 async function finishBattle() {
@@ -286,6 +422,7 @@ async function finishBattle() {
   else if (result === 'fled') lines.push('<p>You got away safely.</p>'); else if (result === 'lose') lines.push('<p class="bad">Your team has fallen…</p>');
   for (const j of joined) lines.push(`<div class="xp">${dot(j.u.element)}<b>${esc(j.u.name)}</b> (Lv${j.u.level}) joined ${j.where === 'team' ? 'your team' : 'the Monster Box (team is full)'}!${j.isNew ? ' <em>New species logged · +40 tamer XP</em>' : ''}</div>`);
   for (const u of b.lost_units) lines.push(`<div class="xp bad">${esc(u.name)} was lost forever.</div>`);
+  for (const u of [...G.team, ...G.box]) if (u.evolvedFrom) { lines.push(`<div class="xp">${thumb(u.spriteId)}<b>${esc(u.evolvedFrom)}</b> evolved into <b>${esc(u.name)}</b>!</div>`); u.evolvedFrom = null; }
   for (const s of b.shards) lines.push(`<div class="xp">Memory shard: ${esc(DATA.skills[s.skill].name)} (from ${esc(s.from)})</div>`);
   if (tl) lines.push(`<div class="xp"><em>Your tamer level rose to ${tl}!</em></div>`);
   await new Promise((resolve) => { const m = panel(`<h2>${won ? 'Battle won' : result === 'fled' ? 'Escaped' : 'Defeat'}</h2>${lines.join('')}<div class="row"><button class="primary" id="go">Continue</button></div>`); m.querySelector('#go').onclick = () => { closePanel(); resolve(); }; });
@@ -293,6 +430,7 @@ async function finishBattle() {
   clearTransition(); const r = battleResolve; battleResolve = null; r(result);
 }
 function learnPrompt(u, sid) {
+  hintCard('level_up_full');
   return new Promise((res) => {
     const s = DATA.skills[sid], m = panel(`<h3>${esc(u.name)} learned <b>${esc(s.name)}</b></h3><p>${esc(s.desc)} (Pow ${s.power || '-'}, MP ${s.mp}). All ${u.equippedCount} slots are full: replace one, or keep your current skills (it stays learned).</p><div class="row">${u.skills.filter((x) => x !== 'basic_attack').map((x) => `<button data-r="${x}">Replace ${esc(DATA.skills[x].name)} <small>(Pow ${DATA.skills[x].power || '-'})</small></button>`).join('')}<button data-k="1" class="keep">Keep current skills</button></div>`);
     m.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; if (t.dataset.r) u.replaceSkill(t.dataset.r, sid); else u.pending = u.pending.filter((p) => p !== sid); closePanel(); res(); };
@@ -305,18 +443,18 @@ function log(text) {
   if (/Super effective|Gotcha/.test(text)) d.className = 'good'; else if (/DOWN|lost forever|FINAL|shatter|collapses|broke free/.test(text)) d.className = 'bad'; else if (/^---/.test(text)) d.className = 'rnd'; else if (/Level up|restores|returns|joins/.test(text)) d.className = 'ok';
   box.appendChild(d); while (box.children.length > 80) box.firstChild.remove(); box.scrollTop = box.scrollHeight;
 }
-async function flush() { while (b.events.length) { const e = b.events.shift(); if (e.t === 'msg') log(e.text); else await view.play(e); } }
+async function flush() { while (b.events.length) { const e = b.events.shift(); if (e.t === 'msg') log(e.text); else { if (e.t === 'status') hintCard('first_status'); if (e.t === 'down' && e.target.is_player) hintCard(e.target.line === 'slime' ? 'first_slime_ko' : 'first_downed'); await view.play(e); } } }
 function refreshHud() {
   const o = inBattleCtx || {};
   $('#round').textContent = `${o.kind === 'Random' ? 'Wild' : o.kind || ''} · Round ${b.round_no}`;
   $('#sp').innerHTML = `<b>SP</b> ${Array.from({ length: C.SP_MAX }, (_, i) => `<i class="${i < b.sp ? 'on' : ''}"></i>`).join('')} <span>${b.sp}/${C.SP_MAX}</span>`;
   $('#res').innerHTML = `Gold <b>${G.gold}</b> · Tamer Lv <b>${tamerLevel()}</b>`;
   const order = b.previewOrder(9);
-  $('#strip').innerHTML = order.map((u, i) => `<div class="tc ${u.is_hero ? 'hero' : u.is_player ? 'ally' : 'foe'} ${i === 0 && view.activeUnit === u ? 'now' : ''}" title="${esc(u.name)}">${u.is_hero ? '<span class="dot" style="background:#80e0ff"></span>' : dot(u.element)}<small>${esc(u.is_hero ? 'Hero' : u.name.split(' ')[0])}</small></div>`).join('');
+  $('#strip').innerHTML = order.map((u, i) => `<div class="tc ${u.is_hero ? 'hero' : u.is_player ? 'ally' : 'foe'} ${i === 0 && view.activeUnit === u ? 'now' : ''}" title="${esc(u.name)}">${u.is_hero ? `<img src="${faceSrc(G.look)}" alt="">` : `<img src="${sprSrc(u.spriteId)}" alt="">`}<small>${esc(u.is_hero ? 'Hero' : u.name.split(' ')[0])}</small></div>`).join('');
   const card = (u, bench) => {
     const hp = Math.max(0, (u.hp / u.max_hp) * 100), mp = u.max_mp ? (u.mp / u.max_mp) * 100 : 0, xp = u.level >= 50 ? 100 : (u.xp / xpNeeded(u.level)) * 100;
     const st = Object.keys(u.statuses).map((k) => `<i class="chip">${statusLabel(k)} ${u.statuses[k].left}</i>`).join('') + (u.focus ? `<i class="chip f">Focus ${u.focus}</i>` : '') + (u.guard ? '<i class="chip">Guard</i>' : '');
-    return `<div class="pc ${bench ? 'bench' : ''} ${u.downed ? 'down' : ''} ${view.activeUnit === u ? 'act' : ''}">${dot(u.element)}<div class="pn"><b>${esc(u.name)}</b> <small>Lv${u.level}${u.shrink_stacks ? ` · shrunk ×${u.shrink_stacks}` : ''}</small>${u.downed ? `<em>DOWN${u.downed_rounds_left > 0 ? ' · ' + u.downed_rounds_left : ''}</em>` : ''}</div><div class="bar"><span class="hp" style="width:${hp}%"></span></div><div class="bar thin"><span class="mp" style="width:${mp}%"></span></div><div class="bar xp"><span style="width:${xp}%"></span></div><div class="nums">${u.hp}/${u.max_hp} · MP ${u.mp}/${u.max_mp}</div><div>${st}</div></div>`;
+    return `<div class="pc ${bench ? 'bench' : ''} ${u.downed ? 'down' : ''} ${view.activeUnit === u ? 'act' : ''}">${thumb(u.spriteId)}${dot(u.element)}<div class="pn"><b>${esc(u.name)}</b> <small>Lv${u.level}${u.shrink_stacks ? ` · shrunk ×${u.shrink_stacks}` : ''}</small>${u.downed ? `<em>DOWN${u.downed_rounds_left > 0 ? ' · ' + u.downed_rounds_left : ''}</em>` : ''}</div><div class="bar"><span class="hp" style="width:${hp}%"></span></div><div class="bar thin"><span class="mp" style="width:${mp}%"></span></div><div class="bar xp"><span style="width:${xp}%"></span></div><div class="nums">${u.hp}/${u.max_hp} · MP ${u.mp}/${u.max_mp}</div><div>${st}</div></div>`;
   };
   $('#party').innerHTML = b.party.map((u) => card(u, false)).join('') + (b.bench.length ? '<div class="bh">Reserve</div>' + b.bench.map((u) => card(u, true)).join('') : '');
 }
@@ -371,7 +509,8 @@ function showHero() {
     { label: 'Throw', sub: 'flask / bomb', dis: !thr.some((i) => it(i.id) > 0), fn: heroThrow, tip: 'Applies a status with no direct damage.' },
     { label: 'Snare Trap', sub: `${C.SNARE_COST} SP + trap`, dis: b.trap_set || b.sp < C.SNARE_COST || it('snare_trap') <= 0, fn: () => act(() => b.setTrap()), tip: 'The next enemy to act is stunned.' },
     { label: 'Battle Cry', sub: `${C.BATTLE_CRY_COST} SP`, dis: b.sp < C.BATTLE_CRY_COST, fn: () => act(() => b.battleCry()), tip: 'The whole team gets Bless (+15% damage, small heal).' },
-    { label: 'Command', sub: `${C.COMMAND_COST} SP`, dis: b.sp < C.COMMAND_COST, fn: heroCommand, tip: 'Focus: next hit +50%. Guard: half damage this round.' },
+    ...(b.enemies.some((t) => t.corrupt && t.active) ? [{ label: 'Cleanse', sub: `${C.CLEANSE_COST} SP · under 30% HP`, dis: b.sp < C.CLEANSE_COST || !b.opponentsOf(b.hero).some((t) => b.canCleanse(t)), fn: () => pickTarget('Cleanse: choose the corrupted guardian', b.opponentsOf(b.hero).filter((t) => b.canCleanse(t)), (t) => act(() => b.cleanse(t)), showHero), tip: 'Purify a corrupted guardian instead of destroying it. It must be below 30% HP.', cls: b.opponentsOf(b.hero).some((t) => b.canCleanse(t)) ? 'strong' : '' }] : []),
+    { label: 'Command', sub: `${C.COMMAND_COST} SP`, dis: b.sp < C.COMMAND_COST, fn: () => { hintCard('command_open'); heroCommand(); }, tip: 'Focus: next hit +50%. Guard: half damage this round.' },
     { label: 'Summon swap', sub: `${C.SUMMON_COST} SP`, dis: b.sp < C.SUMMON_COST || !b.aliveBench().length, fn: heroSummon, tip: 'Swap a reserve monster in. It acts next round.' },
     { label: 'Flee', sub: b.can_flee ? '60%' : 'no escape', dis: !b.can_flee, fn: () => act(() => b.flee()), tip: 'Never works in boss or trainer fights.' },
     { label: 'Pass', sub: `+${C.HERO_PASS_SP} SP`, fn: () => act(() => b.heroPass()), tip: 'Skip the hero turn and gather summon points.' },
@@ -398,6 +537,7 @@ function heroSummon() {
 function showFinal() {
   const rv = b.inventory.revive || 0;
   menu('<b class="bad">FINAL WARNING</b>: these monsters are lost (slimes shrink) unless revived', [...b.unitsAtRisk().map((u) => ({ label: `Revive ${esc(u.name)}`, sub: `Charm ×${rv}`, dis: rv <= 0, fn: () => act(() => b.useItem('revive', u)) })), { label: 'Continue', fn: () => act(() => b.finalize()) }], null, 'Items only. Revival skills cannot be used after the battle ends.');
+  if (auto) setTimeout(() => { if (!menuState || !b || b.state !== 'final_warning') return; const at = b.unitsAtRisk()[0]; if (at && (b.inventory.revive || 0) > 0) act(() => b.useItem('revive', at)); else act(() => b.finalize()); }, 350);
 }
 function autoAct() {
   if (!menuState || !b || b.state !== 'running') return; const a = view.activeUnit; if (!a) return;
@@ -410,7 +550,7 @@ function autoAct() {
     return act(() => b.heroPass());
   }
   const hurt = b.party.filter((u) => u.active && u.hp < u.max_hp * 0.45).sort((x, y) => x.hp / x.max_hp - y.hp / y.max_hp)[0];
-  const heal = hurt && a.skills.find((s) => DATA.skills[s].effect === 'heal' && a.mp >= DATA.skills[s].mp); if (heal) return act(() => b.useSkill(a, heal, hurt));
+  const heal = hurt && a.skills.find((s) => ['heal', 'heal_pct'].includes(DATA.skills[s].effect) && a.mp >= DATA.skills[s].mp); if (heal) return act(() => b.useSkill(a, heal, hurt));
   const foes = b.opponentsOf(a), opts = a.skills.filter((s) => (DATA.skills[s].effect || 'damage') === 'damage' && a.mp >= DATA.skills[s].mp); let best = null, bs = -1, bt = null;
   for (const s of opts) for (const t of foes) { const k = DATA.skills[s], sc = (k.power || 40) * effectiveness(k.element || a.element, t.element) * (k.target === 'all_enemies' ? foes.length * 0.8 : 1) - (k.mp || 0) * 0.3 - (b.wild && b.canTame(t) && t.hp / t.max_hp < 0.4 ? 30 : 0); if (sc > bs) { bs = sc; best = s; bt = t; } }
   if (best) act(() => b.useSkill(a, best, bt)); else act(() => b.useSkill(a, 'basic_attack', foes[0]));
@@ -420,7 +560,7 @@ function autoAct() {
 function show(id) { for (const s of document.querySelectorAll('.screen')) if (s.id !== 'hud') s.classList.toggle('on', s.id === id); }
 function refreshWorldHud() {
   const z = zoneAt(world.hero.tx, world.hero.tz); $('#zone').textContent = z.name;
-  $('#winfo').innerHTML = `${esc(G.name)} · Tamer Lv ${tamerLevel()} · <b>${G.gold}</b> Gold`;
+  $('#winfo').innerHTML = `${esc(G.name)} · Tamer Lv ${tamerLevel()} · <b>${G.gold}</b> Gold${G.repel ? ` · Repel ${G.repel}` : ''}`; refreshQuest();
   $('#wteam').innerHTML = liveTeam().slice(0, 5).map((u) => `<div class="wt">${dot(u.element)}<span>${esc(u.name.split(' ')[0])} <small>Lv${u.level}</small></span>${bar(u.hp, u.max_hp)}</div>`).join('');
 }
 setInterval(() => { if (mode === 'world' && G) refreshWorldHud(); }, 400);
@@ -435,25 +575,34 @@ $('#tM').addEventListener('pointerdown', (e) => { e.preventDefault(); openMenu()
 $('#tR').addEventListener('pointerdown', (e) => { e.preventDefault(); world.input.run = !world.input.run; $('#tR').classList.toggle('on', world.input.run); });
 $('#spd').onclick = () => { view.speed = view.speed === 1 ? 2.2 : 1; $('#spd').textContent = view.speed > 1 ? 'Speed ×2 (F)' : 'Speed ×1 (F)'; };
 $('#auto').onclick = () => { auto = !auto; $('#auto').textContent = auto ? 'Auto ON (A)' : 'Auto off (A)'; if (auto && menuState && b) autoAct(); };
+function buildLooks() {
+  const box = $('#looks'); box.innerHTML = ['male', 'female'].map((k) => `<button class="look ${k === selLook ? 'on' : ''}" data-look="${k}"><img src="${faceSrc(k)}" alt="${k}">${k === 'male' ? 'Male' : 'Female'}</button>`).join('');
+  box.onclick = (e) => { const t = e.target.closest('.look'); if (!t) return; selLook = t.dataset.look; buildLooks(); };
+}
 async function beginNew() {
-  const name = ($('#pname').value || 'Hero').trim().slice(0, 14), diff = $('#diff').value; newGame(name, diff); show('none');
+  const name = ($('#pname').value || 'Hero').trim().slice(0, 14), diff = $('#diff').value; newGame(name, diff, selLook); show('none');
   mode = 'intro'; $('#whud').style.display = 'none';
-  await say(['Welcome to the land of Verdance.', 'Long ago, tamers and monsters lived in balance. But the elemental crystals are failing, and corrupted tamers are twisting wild monsters into something dark.', `${name}, you have inherited a ruined monster farm in Hearthfarm. It is a small place, but it is the first step.`], 'Elder Maro');
-  await say('A tamer never fights alone. You do not fight at all: you command monsters. Pick your first partner, a slime!', 'Elder Maro');
+  await story([
+    `${name}, you have inherited a farm at the edge of Briarhold. The roof is open to the sky and the fields have gone to briar. It is not much. It is yours.`,
+    'From the porch you can see the Moss Tower on the ridge. Its crystal has gone dim, and the green light that used to ride the evening mist has gone with it.',
+    'Travellers talk about the Corrupted: tamers who graft rot onto living things and call it mercy. Slimes sour in the fields. Wild monsters come down from the tower with strange grey eyes.',
+    'You cannot fight. But you can summon, and a monster that follows you by choice is worth ten that follow by fear. First, you need a partner.',
+  ], 'The Moss Tower', faceSrc(G.look));
   show('starter'); buildStarter();
 }
 function buildStarter() {
-  const slimes = Object.values(DATA.creatures).filter((c) => c.tier === 1 && c.line === 'slime');
-  $('#slimes').innerHTML = slimes.map((c) => { const e = DATA.elements.find((x) => x.id === c.element), mu = DATA.matchups[c.element]; return `<button class="sc" data-id="${c.id}" style="--c:${hex(ELCOL[c.element])}"><div class="blob"></div><b>${c.name}</b><small>${e.name} · ${e.role}</small><span>${esc(e.mechanic)}</span><span class="mu">Strong vs ${mu.strong_vs.map((x) => elName(x)).join(', ')}</span></button>`; }).join('');
+  const slimes = Object.values(DATA.creatures).filter((c) => c.tier === 1 && c.line === 'slime' && !c.stages);
+  $('#slimes').innerHTML = slimes.map((c) => { const e = DATA.elements.find((x) => x.id === c.element), mu = DATA.matchups[c.element], vs = effectiveness(c.element, 'nature'); return `<button class="sc" data-id="${c.id}" style="--c:${hex(ELCOL[c.element])}"><img class="art" src="${sprSrc(c.id)}" alt=""><b><img src="${elIcon(c.element, 20)}" alt="">${c.name}</b><small>${e.name} · ${e.role}</small><span>${esc(e.mechanic)}</span><span class="mu">Strong vs ${mu.strong_vs.map((x) => elName(x)).join(', ')}</span><span>${vs > 1 ? '▲ hits the Moss Tower hard' : vs < 1 ? '▼ struggles in the Moss Tower' : 'neutral in the Moss Tower'}</span></button>`; }).join('');
   $('#slimes').onclick = async (ev) => {
     const t = ev.target.closest('.sc'); if (!t) return; const id = t.dataset.id, c = creature(id); show('none');
-    const i = await choose(`Take ${c.name}, a ${elName(c.element)} slime?`, ['Yes!', 'Let me choose again'], 'Elder Maro'); if (i === 1) { show('starter'); return; }
+    const i = await choose(`Take ${c.name}, a ${elName(c.element)} slime?`, ['Yes!', 'Let me choose again'], 'Mayor Hale Penny'); if (i === 1) { show('starter'); return; }
     G.starter = id; const u = Unit.make(id, 5, true); G.team.push(u); markSeen(id, true); startAdventure(true);
   };
 }
 async function startAdventure(fresh) {
   show('none'); mode = 'world'; view.mode = 'world'; view.layer.style.display = 'none'; $('#whud').style.display = 'block'; locks = 0; world.locked = false; refreshLead(); refreshWorldHud();
-  if (fresh) { world.teleport(START.x, START.z, 'e'); lock(); mode = 'world'; await say([`${G.team[0].name} joins you!`, 'Take these supplies: 5 Taming Charms, 5 Potions and a Revive Charm. And 250 Gold to start.', 'Your monster follows you wherever you go. Tall grass hides wild monsters: weaken them, then tame them. Press Esc for the menu.'], 'Elder Maro'); unlock(); }
+  if (fresh) { world.teleport(START.x, START.z, 'e'); lock(); mode = 'world'; await say([`${G.team[0].name} joins you!`, 'I am Hale Penny, Mayor of Briarhold. Take these supplies: 5 Taming Charms, 5 Potions and a Revive Charm. And 250 Gold to start.', 'The Shardrot Order has our road, our camp and our tower door. Press Esc and open the Journal for your first step: find Tamer Wren on the farm road.', 'Your monster follows you wherever you go. Tall grass hides wild monsters: weaken them, then tame them.'], 'Mayor Hale Penny'); G.flags.hints.mayor1 = true; unlock(); }
+  refreshQuest();
 }
 
 // ---------- input ----------
@@ -462,6 +611,7 @@ const held = [];
 function syncDir() { world.input.dir = held.length ? held[held.length - 1] : null; }
 addEventListener('keydown', (e) => {
   if (e.key === 'm') { muted = !muted; return; }
+  if (storyCtl) { if (e.key === ' ' || e.key === 'Enter' || e.key === 'e' || e.key === 'E') { e.preventDefault(); storyCtl.advance(); } else if (e.key === 'Escape' || e.key === 's' || e.key === 'S') { e.preventDefault(); storyCtl.skip(); } return; }
   if (e.key === 'Shift') world.input.run = true;
   if (dlg) { if (dlg.choose) { const n = parseInt(e.key, 10); if (n >= 1 && n <= dlg.n) { e.preventDefault(); dlg.choose(n - 1); } } else if (e.key === ' ' || e.key === 'Enter' || e.key === 'e' || e.key === 'E') { e.preventDefault(); dlg.advance(); } return; }
   if ($('#modal').classList.contains('on')) { if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); const m = $('#modal'); if (m._close && m.querySelector('#cl')) closePanel(); } return; }
@@ -481,8 +631,8 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { if (e.key === 'Shift') world.input.run = false; const d = DIRMAP[e.key]; if (d) { const i = held.indexOf(d); if (i >= 0) held.splice(i, 1); syncDir(); } });
 addEventListener('blur', () => { held.length = 0; syncDir(); });
 
-$('#newgame').onclick = beginNew;
+buildLooks(); $('#newgame').onclick = beginNew;
 $('#cont').onclick = () => { if (load()) { startAdventure(false); } else toast('No save found.'); };
 $('#cont').style.display = hasSave() ? 'inline-block' : 'none';
 show('title'); mode = 'title';
-window.__game = { wildEncounter, blackout, save, load, trainerChallenge, alphaBattle, enterTower, enterInn, enterShop, openMenu, teamPanel, bagPanel, logPanel, boxPanel, get G() { return G; }, get battle() { return b; }, get mode() { return mode; }, world, view, setAuto(v) { auto = v; }, say, G_: () => G };
+window.__game = { startBattle, Unit, questTick, journalPanel, freeBriarhold, story, wildEncounter, blackout, save, load, trainerChallenge, alphaBattle, enterTower, enterInn, enterShop, openMenu, teamPanel, bagPanel, logPanel, boxPanel, get G() { return G; }, get battle() { return b; }, get mode() { return mode; }, world, view, setAuto(v) { auto = v; }, say, G_: () => G };

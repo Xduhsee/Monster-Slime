@@ -12,22 +12,23 @@ export const LEVEL_CAP = 50, SHRINK_MAX = 5, FOCUS_MULTS = [1.0, 1.5, 1.75], FOC
 export const C = {
   GAUGE_MAX: 100, REVIVE_WINDOW: 3, DAMAGE_SCALE: 0.5, HEAL_SCALE: 0.5, MP_REFILL_PCT: 0.5, MP_REGEN_PCT: 0.12,
   SLIME_REGEN_PCT: 0.05, SLIME_HEAL_BONUS: 1.5, HASTE_GAUGE: 60, WAVE_COOLDOWN: 2, BENCH_XP_SHARE: 0.5,
-  GOLD_BASE: 9, GOLD_PER_LEVEL: 4.6, HERO_PASS_SP: 2, SP_MAX: 10, SP_REGEN: 2, SUMMON_COST: 4, COMMAND_COST: 2,
+  GOLD_BASE: 9, GOLD_PER_LEVEL: 4.6, HERO_PASS_SP: 2, SP_MAX: 10, SP_REGEN: 2, SUMMON_COST: 4, COMMAND_COST: 2, CLEANSE_COST: 3, CLEANSE_HP: 0.3,
   FLEE_CHANCE: 0.6, MAX_ACTIVE: 3, TAME_COST: 3, SNARE_COST: 3, BATTLE_CRY_COST: 4, MAX_CARRY: 10,
 };
 export const ST = {
   DURATION: 3, STUN_DURATION: 2, EVASION_DURATION: 2, STUN_IMMUNE_ROUNDS: 2, REGEN_PCT: 0.04, BURN_PCT: 0.08,
   BURN_PCT_PLAYER: 0.05, BLESS_HEAL_PCT: 0.03, WARD_PCT: 0.25, HEX_MULT: 0.8, FORTIFY_MULT: 1.25, BLESS_MULT: 1.15,
-  IDS: ['burn', 'hex', 'stun', 'fortify', 'ward', 'evasion', 'bless', 'regen'],
-  NAMES: { burn: 'Burn', hex: 'Hex', stun: 'Stun', fortify: 'Fortify', ward: 'Ward', evasion: 'Evasion', bless: 'Bless', regen: 'Regen' },
-  HARMFUL: ['burn', 'hex', 'stun'],
+  IDS: ['burn', 'hex', 'stun', 'fortify', 'ward', 'evasion', 'bless', 'regen', 'static', 'freeze', 'prism', 'lifeline', 'siphon', 'barbs', 'sunder', 'erase', 'radiance', 'scorch', 'toxin', 'mire'],
+  NAMES: { burn: 'Burn', hex: 'Hex', stun: 'Stun', fortify: 'Fortify', ward: 'Ward', evasion: 'Evasion', bless: 'Bless', regen: 'Regen', static: 'Static', freeze: 'Freeze', prism: 'Prism', lifeline: 'Lifeline', siphon: 'Siphon', barbs: 'Barbs', sunder: 'Sunder', erase: 'Erase', radiance: 'Radiance', scorch: 'Scorch', toxin: 'Toxin', mire: 'Mire' },
+  HARMFUL: ['burn', 'hex', 'stun', 'static', 'freeze', 'siphon', 'sunder', 'erase', 'scorch', 'toxin', 'mire'],
+  BUFFS: ['fortify', 'ward', 'evasion', 'bless', 'regen', 'prism', 'lifeline', 'barbs', 'radiance'],
 };
 export const statusLabel = (id) => ST.NAMES[id] || id;
 export function statusDuration(id, rank) {
   let base = ST.DURATION;
-  if (id === 'stun') base = ST.STUN_DURATION; else if (id === 'evasion') base = ST.EVASION_DURATION;
+  if (id === 'stun' || id === 'freeze') base = ST.STUN_DURATION; else if (id === 'evasion') base = ST.EVASION_DURATION;
   if (!ST.HARMFUL.includes(id)) return base;
-  if (rank === 'Boss') return id === 'stun' ? 0 : Math.ceil(base / 2);
+  if (rank === 'Boss') return (id === 'stun' || id === 'freeze' || id === 'erase') ? 0 : Math.ceil(base / 2);
   if (rank === 'Alpha') return Math.ceil(base / 2);
   return base;
 }
@@ -54,11 +55,13 @@ export const tamerXpNeeded = (l) => 100 + 60 * l;
 export const slotsFor = (l) => (l >= 40 ? 6 : l >= 25 ? 5 : l >= 10 ? 4 : 3);
 export const xpNeeded = (l) => Math.trunc(40 + 18 * l + 2.2 * l * l);
 
+export const HEAL_EFFECTS = ['heal', 'heal_pct'];
 export function skillScore(id) {
   const s = DATA.skills[id] || {}; const eff = s.effect || 'damage';
   if (eff === 'revive') return 10000;
   let p = s.power || 0;
-  if (eff === 'heal') return 5000 + p;
+  if (eff === 'heal' || eff === 'heal_pct') return 5000 + p;
+  if (['status_allies', 'status_foes', 'status_foe'].includes(eff)) return 3400;
   if (['focus_ally', 'mp_restore', 'guard_ally', 'guard_all', 'haste'].includes(eff)) return 4000;
   if (eff === 'status_ally') return 3500;
   if ((s.target || 'enemy') === 'all_enemies') p *= 1.5;
@@ -76,7 +79,7 @@ export class Unit {
   }
   static make(key, lvl, player) {
     const c = DATA.creatures[key]; const u = new Unit();
-    u.creature_id = key; u.name = c.name; u.element = c.element; u.line = c.line; u.is_player = player; u.level = lvl;
+    u.creature_id = key; u.name = c.stages ? (lvl >= (c.evolve_level || 99) ? c.stages[c.stages.length - 1] : c.stages[0]) : c.name; u.element = c.element; u.line = c.line; u.is_player = player; u.level = lvl;
     u.calcStats(); u.hp = u.max_hp; u.mp = u.max_mp; u.rebuildSkills(); return u;
   }
   static makeHero() { const u = new Unit(); u.name = 'Hero'; u.is_hero = true; u.is_player = true; u.speed = 10; return u; }
@@ -86,6 +89,10 @@ export class Unit {
     this.max_hp = f('hp', 1); this.max_mp = f('mp', 0); this.attack = f('attack', 1); this.defense = f('defense', 1);
     this.magic = f('magic', 1); this.speed = f('speed', 1);
   }
+  get cdata() { return DATA.creatures[this.creature_id]; }
+  get evolved() { const c = this.cdata; return !c.stages || this.level >= (c.evolve_level || 99); }
+  get spriteId() { const c = this.cdata; if (c.stages && !this.evolved && c.baby && !this.final) return c.baby; return c.sprite || this.creature_id; }
+  stageName() { const c = this.cdata; return c.stages ? (this.evolved ? c.stages[c.stages.length - 1] : c.stages[0]) : c.name; }
   get active() { return !this.downed && !this.lost && !this.captured; }
   toJSON() { return { id: this.creature_id, level: this.level, xp: this.xp, hp: this.hp, mp: this.mp, shrink: this.shrink_stacks, known: this.known, skills: this.skills, pending: this.pending, lost: this.lost, kos: this.kos }; }
   static fromJSON(j) { const u = Unit.make(j.id, j.level, true); u.xp = j.xp; u.shrink_stacks = j.shrink; u.calcStats(); u.hp = Math.min(j.hp, u.max_hp); u.mp = Math.min(j.mp, u.max_mp); u.known = j.known; u.skills = j.skills; u.pending = j.pending; u.lost = j.lost; u.kos = j.kos; return u; }
@@ -131,6 +138,7 @@ export class Unit {
   levelUp() {
     const oh = this.max_hp, om = this.max_mp; this.level++; this.calcStats();
     this.hp = Math.min(this.max_hp, this.hp + (this.max_hp - oh)); this.mp = Math.min(this.max_mp, this.mp + (this.max_mp - om));
+    const c0 = this.cdata; if (c0.stages && this.level === c0.evolve_level && this.is_player) { const was = this.name; this.name = c0.stages[c0.stages.length - 1]; this.evolvedFrom = was; }
     for (const e of DATA.creatures[this.creature_id].learnset || []) if (e.level === this.level) this.learn(e.skill, this.level, !this.is_player);
     this.fillSlots();
   }
@@ -165,10 +173,12 @@ export class Battle {
     if (this.state !== 'running') return null;
     if (this.activeUnits().every((u) => this.acted.includes(u))) { this.endRound(); if (this.state !== 'running') return null; }
     for (let safety = 0; safety < 10000; safety++) {
-      const ready = this.activeUnits().filter((u) => u.gauge >= C.GAUGE_MAX).sort((a, b) => b.gauge - a.gauge);
+      const ready = this.activeUnits().filter((u) => u.gauge >= C.GAUGE_MAX).sort((a, b) => (+a.hasStatus('mire') - +b.hasStatus('mire')) || (b.gauge - a.gauge));
       if (ready.length) {
         const a = ready[0]; a.gauge -= C.GAUGE_MAX; if (!this.acted.includes(a)) this.acted.push(a);
         if (a.hasStatus('stun')) { this.consumeStun(a); return this.nextActor(); }
+        if (a.hasStatus('freeze')) { this.emit(`${a.name} is frozen solid and loses its action!`); this.ev({ t: 'stunned', target: a, frozen: true }); return this.nextActor(); }
+        if (a.hasStatus('scorch') && !a.is_hero) { const d = Math.max(1, jround(a.max_hp * 0.08)); a.hp -= d; this.emit(`${a.name} is scorched for ${d} damage.`); this.ev({ t: 'dot', target: a, dmg: d, hp: Math.max(0, a.hp), status: 'scorch' }); if (a.hp <= 0) { this.onDown(a); this.checkEnd(); if (this.state !== 'running') return null; return this.nextActor(); } }
         return a;
       }
       for (const u of this.activeUnits()) u.gauge += Math.max(u.speed, 1);
@@ -212,7 +222,7 @@ export class Battle {
   skillElement(user, s) { return s.element || user.element; }
   damageRaw(user, s, t, rand, bless = true, hex = true, fort = true) {
     const stat = (s.kind || 'physical') === 'magic' ? user.magic : user.attack;
-    let def = t.defense; if (fort && t.hasStatus('fortify')) def *= ST.FORTIFY_MULT;
+    let def = t.defense; if (fort && t.hasStatus('fortify')) def *= ST.FORTIFY_MULT; if (s.pierce_def) def *= 1 - s.pierce_def;
     const eff = effectiveness(this.skillElement(user, s), t.element);
     let raw = (s.power ?? 40) * (stat + user.level) / (def + 20);
     raw *= eff * rand * C.DAMAGE_SCALE;
@@ -220,6 +230,8 @@ export class Battle {
     if (bless && user.hasStatus('bless')) raw *= ST.BLESS_MULT;
     if (hex && user.hasStatus('hex')) raw *= ST.HEX_MULT;
     if (t.guard) raw *= 0.5;
+    if (t.hasStatus('sunder')) raw *= 1.2;
+    if (user.hasStatus('radiance')) raw *= 1.2;
     return raw;
   }
   estimate(user, s, t) { return Math.max(1, jround(this.damageRaw(user, s, t, 1.0))); }
@@ -243,27 +255,57 @@ export class Battle {
     else if (effect === 'guard_all') { for (const a of this.alliesOf(user)) { a.guard = true; this.ev({ t: 'buff', target: a, label: 'Guard' }); } this.emit(`${user.name} uses ${s.name}. The whole team takes half damage this round.`); }
     else if (effect === 'haste') { target.gauge += C.HASTE_GAUGE; this.emit(`${user.name} uses ${s.name}. ${target.name} will act sooner.`); this.ev({ t: 'buff', target, label: 'Haste' }); }
     else if (effect === 'status_ally') { this.emit(`${user.name} uses ${s.name} on ${target.name}.`); this.applyStatus(target, s.status || ''); }
+    else if (effect === 'heal_pct') { for (const t of targets) { this.healPct(user, s, t); } }
+    else if (effect === 'status_allies') { this.emit(`${user.name} uses ${s.name}.`); for (const t of this.alliesOf(user)) this.applyStatus(t, s.status || ''); }
+    else if (effect === 'status_foes') { this.emit(`${user.name} uses ${s.name}.`); for (const t of targets) this.applyStatus(t, s.status || ''); }
+    else if (effect === 'status_foe') { this.emit(`${user.name} uses ${s.name} on ${target.name}.`); this.applyStatus(target, s.status || ''); }
+    if (s.self_guard && user.active) user.guard = true;
+    if (s.user_status && user.active) this.applyStatus(user, s.user_status);
+    if (s.lowest_ally_status) { const low = this.alliesOf(user).sort((a, b) => a.hp / a.max_hp - b.hp / b.max_hp)[0]; if (low) this.applyStatus(low, s.lowest_ally_status); }
     user.focus = 0; this.checkEnd(); return true;
   }
   hit(user, s, t) {
     if (!t || !t.active) return;
-    const rand = rr(0.9, 1.1), full = this.damageRaw(user, s, t, rand);
+    const n = s.hits || 1;
+    for (let i = 0; i < n; i++) { if (!t.active || !user.active && i > 0) break; this.hit1(user, s, t, n > 1); }
+    if (s.recoil_pct && user.active) { const r = Math.max(1, jround(user.max_hp * s.recoil_pct)); user.hp = Math.max(1, user.hp - r); this.emit(`${user.name} is hurt by recoil (${r}).`); this.ev({ t: 'dot', target: user, dmg: r, hp: user.hp }); }
+  }
+  hit1(user, s, t, multi) {
+    let rand = rr(0.9, 1.1), full = this.damageRaw(user, s, t, rand);
+    if (s.execute_pct) full *= 1 + s.execute_pct * (1 - t.hp / t.max_hp);
+    if (multi) full = Math.max(1, full);
     let dmg = Math.max(1, jround(full));
     const eff = effectiveness(this.skillElement(user, s), t.element);
-    if (t.hasStatus('evasion')) { delete t.statuses.evasion; this.emit(`${user.name} uses ${s.name} on ${t.name}, but ${t.name} dodges it!`); this.ev({ t: 'dodge', target: t, user }); return; }
+    if (t.hasStatus('evasion') && !s.ignore_evasion) { delete t.statuses.evasion; this.emit(`${user.name} uses ${s.name} on ${t.name}, but ${t.name} dodges it!`); this.ev({ t: 'dodge', target: t, user }); return; }
+    let shatter = false; if (t.hasStatus('freeze')) { dmg = jround(dmg * 1.3); delete t.statuses.freeze; t.freeze_immune = 3; shatter = true; }
     let absorbed = 0;
     if (t.hasStatus('ward')) { const w = t.statuses.ward; absorbed = Math.min(w.amount, dmg); w.amount -= absorbed; dmg -= absorbed; if (w.amount <= 0) delete t.statuses.ward; }
+    if (s.leave_hp) dmg = Math.min(dmg, Math.max(0, t.hp - 1));
     t.hp -= dmg;
+    if (t.hp <= 0 && t.hasStatus('lifeline') && !t.hasStatus('erase')) { t.hp = 1; delete t.statuses.lifeline; this.emit(`${t.name}'s Lifeline holds: it survives with 1 HP!`); this.ev({ t: 'buff', target: t, label: 'Lifeline!' }); }
     let note = eff > 1 ? ' Super effective!' : eff < 1 ? ' Not very effective.' : '';
-    if (absorbed) note += ` (Ward absorbed ${absorbed})`;
+    if (absorbed) note += ` (Ward absorbed ${absorbed})`; if (shatter) note += ' Shattered!';
     this.emit(`${user.name} uses ${s.name} on ${t.name} for ${dmg} damage.${note}`);
-    this.ev({ t: 'hit', user, target: t, skill: s, dmg, eff, absorbed, hp: Math.max(0, t.hp) });
+    this.ev({ t: 'hit', user, target: t, skill: s, dmg, eff, absorbed, shatter, hp: Math.max(0, t.hp), multi: !!multi });
+    // riders on the wearer
+    if (dmg > 0 && t.hasStatus('prism') && user.active && !user.is_hero) { const r = Math.max(1, jround(dmg * 0.2)); user.hp -= r; this.emit(`${t.name}'s Prism reflects ${r} damage.`); this.ev({ t: 'dot', target: user, dmg: r, hp: Math.max(0, user.hp), status: 'prism' }); if (user.hp <= 0) this.onDown(user); }
+    if (dmg > 0 && t.hasStatus('barbs') && user.active && !user.is_hero) { const r = Math.max(1, jround(user.max_hp * (user.rank === 'Boss' || user.rank === 'Alpha' ? 0.03 : 0.08))); user.hp -= r; this.emit(`${user.name} is pricked by Barbs (${r}).`); this.ev({ t: 'dot', target: user, dmg: r, hp: Math.max(0, user.hp), status: 'barbs' }); if (user.hp <= 0) this.onDown(user); }
+    if (dmg > 0 && t.hasStatus('siphon') && user.active && !user.hasStatus('erase')) { const r = Math.max(1, jround(dmg * 0.15)), b = user.hp; user.hp = Math.min(user.max_hp, user.hp + r); if (user.hp > b) this.ev({ t: 'heal', target: user, amount: user.hp - b, hp: user.hp, quiet: true }); }
+    if (dmg > 0 && t.hasStatus('static') && t.hp > 0) { const others = this.opponentsOf(user).filter((x) => x !== t); if (others.length) { const o = others[ri(0, others.length - 1)]; delete t.statuses.static; const a = Math.max(1, jround(dmg * 0.4)); o.hp -= a; this.emit(`Static arcs ${a} damage to ${o.name}.`); this.ev({ t: 'dot', target: o, dmg: a, hp: Math.max(0, o.hp), status: 'static' }); if (o.hp <= 0) this.onDown(o); } }
     if (t.hp <= 0) { this.onDown(t); return; }
     const rider = s.status || '';
     if (rider && dmg > 0 && rnd() < (s.status_chance ?? 1)) this.applyStatus(t, rider);
   }
+  healPct(user, s, t) {
+    if (!t || !t.active) return;
+    if (t.hasStatus('erase')) { this.emit(`${t.name} is Erased: the healing fails.`); return; }
+    const amt = Math.max(1, jround(t.max_hp * (s.amount_pct ?? 0.15))), b = t.hp; t.hp = Math.min(t.max_hp, t.hp + amt);
+    this.emit(`${user.name} uses ${s.name} on ${t.name} and restores ${t.hp - b} HP.`); this.ev({ t: 'heal', target: t, amount: t.hp - b, hp: t.hp });
+    if (s.status) this.applyStatus(t, s.status);
+  }
   heal(user, s, t) {
     if (!t || !t.active) return;
+    if (t.hasStatus('erase')) { this.emit(`${t.name} is Erased: the healing fails.`); return; }
     let amt = Math.trunc((s.power ?? 50) * (user.magic + user.level) / 30);
     amt = Math.max(1, Math.trunc(amt * C.HEAL_SCALE * (user.line === 'slime' ? C.SLIME_HEAL_BONUS : 1)));
     const b = t.hp; t.hp = Math.min(t.max_hp, t.hp + amt);
@@ -333,11 +375,15 @@ export class Battle {
   heroPass() { const b = this.sp; this.sp = Math.min(this.sp + C.HERO_PASS_SP, C.SP_MAX); this.emit(`Hero waits and gathers focus (+${this.sp - b} SP).`); }
   applyStatus(t, id) {
     if (!t || !t.active || !ST.IDS.includes(id)) return false;
-    let dur = statusDuration(id, t.rank); if (id === 'stun' && t.stun_immune > 0) dur = 0;
+    if (ST.BUFFS.includes(id) && t.hasStatus('erase')) { this.emit(`${t.name} is Erased: ${statusLabel(id)} fails.`); return false; }
+    if (ST.HARMFUL.includes(id) && t.hasStatus('radiance')) { this.emit(`${t.name}'s Radiance blocks ${statusLabel(id)}.`); this.ev({ t: 'resist', target: t }); return false; }
+    if (id === 'evasion' && t.hasStatus('mire')) { this.emit(`${t.name} is stuck in the Mire and cannot use Evasion.`); return false; }
+    let dur = statusDuration(id, t.rank); if (id === 'stun' && t.stun_immune > 0) dur = 0; if (id === 'freeze' && (t.freeze_immune || 0) > 0) dur = 0;
     if (dur <= 0) { this.emit(`${t.name} resists ${statusLabel(id)}.`); this.ev({ t: 'resist', target: t }); return false; }
     let amount = 0;
     if (id === 'ward') { amount = Math.max(1, jround(t.max_hp * ST.WARD_PCT)); for (const b of ST.HARMFUL) delete t.statuses[b]; }
-    t.statuses[id] = { left: dur, amount };
+    t.statuses[id] = { left: dur, amount, t0: dur };
+    if (id === 'mire') delete t.statuses.evasion;
     this.emit(`${t.name} is affected by ${statusLabel(id)} (${dur} rounds).`); this.ev({ t: 'status', target: t, id }); return true;
   }
   consumeStun(u) { delete u.statuses.stun; u.stun_immune = ST.STUN_IMMUNE_ROUNDS + 1; this.emit(`${u.name} is stunned and loses its action!`); this.ev({ t: 'stunned', target: u }); }
@@ -350,13 +396,17 @@ export class Battle {
           const d = Math.max(1, jround(u.max_hp * (u.is_player ? ST.BURN_PCT_PLAYER : ST.BURN_PCT))); u.hp -= d;
           this.emit(`${u.name} burns for ${d} damage.`); this.ev({ t: 'dot', target: u, dmg: d, hp: Math.max(0, u.hp) });
           if (u.hp <= 0) { this.onDown(u); break; }
-        } else if (id === 'regen' || id === 'bless') {
+        } else if (id === 'toxin') {
+          const d = Math.max(1, jround(u.max_hp * [0.04, 0.06, 0.08][Math.min(2, (st.t0 || 3) - st.left)])); u.hp -= d;
+          this.emit(`${u.name} suffers ${d} poison damage.`); this.ev({ t: 'dot', target: u, dmg: d, hp: Math.max(0, u.hp), status: 'toxin' });
+          if (u.hp <= 0) { this.onDown(u); break; }
+        } else if ((id === 'regen' || id === 'bless') && !u.hasStatus('erase')) {
           const back = Math.min(u.max_hp - u.hp, Math.max(1, jround(u.max_hp * (id === 'regen' ? ST.REGEN_PCT : ST.BLESS_HEAL_PCT))));
           if (back > 0) { u.hp += back; this.ev({ t: 'heal', target: u, amount: back, hp: u.hp, quiet: true }); }
         }
         st.left--; if (st.left <= 0) { delete u.statuses[id]; this.emit(`${u.name}'s ${statusLabel(id)} wears off.`); this.ev({ t: 'statusEnd', target: u, id }); }
       }
-      if (u.stun_immune > 0) u.stun_immune--;
+      if (u.stun_immune > 0) u.stun_immune--; if (u.freeze_immune > 0) u.freeze_immune--;
     }
   }
   throwItem(id, target) {
@@ -369,6 +419,12 @@ export class Battle {
   setTrap() {
     if (this.state !== 'running' || this.trap_set || this.sp < C.SNARE_COST || (this.inventory.snare_trap || 0) <= 0) return false;
     this.sp -= C.SNARE_COST; this.inventory.snare_trap--; this.trap_set = true; this.emit('Hero sets a Snare Trap. The next enemy to act will be stunned.'); return true;
+  }
+  canCleanse(t) { return this.state === 'running' && !!t && t.corrupt && t.active && t.hp / t.max_hp <= C.CLEANSE_HP; }
+  cleanse(t) {
+    if (!this.canCleanse(t) || this.sp < C.CLEANSE_COST) return false;
+    this.sp -= C.CLEANSE_COST; this.emit(`Hero channels cleansing light into ${t.name}!`); this.ev({ t: 'cleanse', target: t });
+    t.cleansed = true; this.cleansedUnit = t; t.hp = 0; t.downed = true; t.clearStatuses(); this.ev({ t: 'down', target: t }); this.emit(`The corruption lets go of ${t.name}.`); this.checkEnd(); return true;
   }
   battleCry() {
     if (this.state !== 'running' || this.sp < C.BATTLE_CRY_COST) return false;

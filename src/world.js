@@ -1,5 +1,6 @@
 // Overworld: tile map generation (pure, testable) and the three.js world scene (grid movement, NPCs, follower).
 import { DATA } from './data.js';
+import { sheetFrame, setFrame } from './gfx.js';
 
 export const MAP_W = 48, MAP_H = 36;
 export const START = { x: 5, z: 28 };
@@ -34,29 +35,41 @@ export function genMap() {
 export const blocks = (c) => c === 'T' || c === '#' || c === '~' || c === 'B';
 
 export const NPC_DEFS = [
-  { id: 'elder', name: 'Elder Maro', kind: 'npc', x: 7, z: 28, face: 's', color: 0x8a6a3a, hat: 0xcccccc },
-  { id: 'villager1', name: 'Villager', kind: 'npc', x: 12, z: 30, face: 'w', color: 0xb05a7a },
-  { id: 'villager2', name: 'Farmhand', kind: 'npc', x: 8, z: 31, face: 'e', color: 0x5a8ab0, hat: 0xe0c060 },
-  { id: 'kid', name: 'Kid', kind: 'npc', x: 16, z: 27, face: 's', color: 0x70b060 },
+  { id: 'mayor', name: 'Mayor Hale Penny', kind: 'npc', x: 7, z: 28, face: 's', look: 'female', tint: 0xd8c890 },
+  { id: 'villager1', name: 'Villager', kind: 'npc', x: 12, z: 30, face: 'w', look: 'female', tint: 0xe0a0c0 },
+  { id: 'villager2', name: 'Farmhand', kind: 'npc', x: 8, z: 31, face: 'e', look: 'male', tint: 0xa0c0e8 },
+  { id: 'kid', name: 'Kid', kind: 'npc', x: 16, z: 27, face: 's', look: 'male', tint: 0xb8e8a0, small: true },
+  { id: 'oldwoman', name: 'Old Woman', kind: 'npc', x: 16, z: 31, face: 'n', look: 'female', tint: 0xb8b8b8 },
   { id: 'sign1', name: 'Sign', kind: 'sign', x: 18, z: 27, face: 's' },
   { id: 'sign2', name: 'Sign', kind: 'sign', x: 29, z: 26, face: 's' },
   { id: 'sign3', name: 'Sign', kind: 'sign', x: 38, z: 8, face: 's' },
-  { id: 'rina', name: 'Tamer Rina', kind: 'trainer', x: 24, z: 28, face: 'w', sight: 4, color: 0xd05050, hat: 0x602020, team: [['fire_slime', 4], ['nature_slime', 4]], gold: 90 },
-  { id: 'dorn', name: 'Tamer Dorn', kind: 'trainer', x: 31, z: 17, face: 's', sight: 4, color: 0x5060d0, hat: 0x203060, team: [['earth_golem', 7], ['water_slime', 6]], gold: 150 },
-  { id: 'acolyte', name: 'Corrupted Acolyte', kind: 'trainer', x: 34, z: 9, face: 'w', sight: 4, color: 0x7a3aa0, hat: 0x301040, team: [['shadow_slime', 9], ['wind_golem', 10], ['shadow_golem', 9]], gold: 240 },
+  { id: 't0', name: 'Tamer Wren', kind: 'trainer', x: 22, z: 28, face: 'w', sight: 3, look: 'female', tint: 0xff9a7a, team: [['verdivix', 4], ['water_slime', 4]], gold: 60 },
+  { id: 'r0', name: 'Rotbound Kest', kind: 'trainer', x: 26, z: 28, face: 'w', sight: 3, look: 'male', tint: 0x9a6a9a, rotbound: true, team: [['shadow_slime', 6], ['thicketmane', 5]], gold: 60 },
+  { id: 'r1', name: 'Rotbound Vorn', kind: 'trainer', x: 31, z: 17, face: 's', sight: 4, look: 'male', tint: 0x8a6a8a, rotbound: true, team: [['earth_golem', 7], ['cragpaw', 6]], gold: 80 },
+  { id: 'r2', name: 'Rotbound Brack', kind: 'trainer', x: 38, z: 11, face: 'n', sight: 2, look: 'male', tint: 0x7a5a8a, rotbound: true, team: [['shadow_slime', 8], ['venom_slime', 8]], gold: 90 },
+  { id: 'r3', name: 'Rotbound Skell', kind: 'trainer', x: 43, z: 11, face: 'w', sight: 0, look: 'female', tint: 0x8a5a7a, rotbound: true, team: [['wind_slime', 8], ['earth_slime', 8], ['shadow_golem', 8]], gold: 90 },
+  { id: 'r4', name: 'Agent Veil', kind: 'trainer', x: 40, z: 11, face: 'n', sight: 3, look: 'female', tint: 0x5a8a9a, rotbound: true, team: [['venom_slime', 10], ['shadow_golem', 10], ['verdimant', 9]], gold: 140 },
+  { id: 'r5', name: 'Captain Ashgrave', kind: 'trainer', x: 40, z: 7, face: 's', sight: 0, look: 'male', tint: 0x6a3a6a, rotbound: true, team: [['nature_golem', 12], ['shadow_golem', 12], ['thorn_slime', 11], ['storm_slime', 11]], gold: 220 },
+  { id: 'herb1', name: 'Herb patch', kind: 'spot', x: 34, z: 25, face: 's' },
+  { id: 'herb2', name: 'Herb patch', kind: 'spot', x: 37, z: 24, face: 's' },
+  { id: 'herb3', name: 'Herb patch', kind: 'spot', x: 38, z: 27, face: 's' },
   { id: 'alpha', name: 'Alpha', kind: 'alpha', x: 27, z: 12, face: 's' },
 ];
 
 export function zoneAt(x, z) {
-  if (x >= 36 && z <= 14) return { id: 'tower', name: 'Tower Grounds', lo: 8, hi: 11, golem: 0.35, env: 'tower' };
-  if ((x >= 30 && z <= 27) || (x >= 22 && z <= 14)) return { id: 'route2', name: 'Route 2', lo: 5, hi: 8, golem: 0.25, env: 'grass' };
-  if (x >= 18) return { id: 'route1', name: 'Route 1', lo: 3, hi: 5, golem: 0.08, env: 'grass' };
-  return { id: 'town', name: 'Hearthfarm', lo: 3, hi: 5, golem: 0, env: 'grass' };
+  if (x >= 36 && z <= 14) return { id: 'tower', name: 'Moss Tower Grounds', lo: 8, hi: 11, env: 'moss', els: ['nature', 'earth', 'wind', 'water', 'light'], slimeChance: 0.3 };
+  if (x >= 32 && z >= 23 && z <= 28) return { id: 'fork', name: 'Wild Fork', lo: 4, hi: 7, env: 'grass', els: ['nature', 'earth', 'wind'], slimeChance: 0.15 };
+  if ((x >= 30 && z <= 27) || (x >= 22 && z <= 14)) return { id: 'route2', name: 'Briar Trail', lo: 5, hi: 8, env: 'grass', els: ['nature', 'water', 'light', 'earth'], slimeChance: 0.2 };
+  if (x >= 18) return { id: 'route1', name: 'Farm Road', lo: 3, hi: 5, env: 'grass', els: ['nature'], slimeChance: 0.2 };
+  return { id: 'town', name: 'Briarhold', lo: 3, hi: 5, env: 'grass', els: ['nature'], slimeChance: 0.2 };
 }
+// wild pool: family lines (with baby forms below their evolve level) of the zone's elements, plus that element's slime/golem
 export function wildPool(zone) {
-  const all = Object.values(DATA.creatures).filter((c) => c.tier === 1);
-  return { slimes: all.filter((c) => c.line === 'slime').map((c) => c.id), golems: all.filter((c) => c.line === 'golem').map((c) => c.id), golemChance: zone.golem };
+  const all = Object.values(DATA.creatures), fam = all.filter((c) => c.tier === 1 && c.stages && zone.els.includes(c.element)).map((c) => c.id);
+  const basic = all.filter((c) => c.tier === 1 && !c.stages && zone.els.includes(c.element)).map((c) => c.id);
+  return { fam, basic, slimeChance: zone.slimeChance };
 }
+export function pickWild(zone, rnd = Math.random) { const p = wildPool(zone), pool = rnd() < p.slimeChance && p.basic.length ? p.basic : p.fam.length ? p.fam : p.basic; return pool[Math.floor(rnd() * pool.length)]; }
 
 const COL = {
   fire: 0xff6a2b, shadow: 0x7a4fd0, lightning: 0xffd93a, earth: 0xa08050, water: 0x3aa0ff, wind: 0x7fe3d0, light: 0xfff0a0, nature: 0x5fcf5a, life: 0xff8ab8,
@@ -103,7 +116,7 @@ export class World {
     cells.flower.forEach((_, i) => fl.setColorAt(i, col.setHex([0xff7aa8, 0xffe060, 0xffffff, 0xb090ff][i % 4])));
     // water shimmer plane
     const water = new T.Mesh(new T.PlaneGeometry(W, H), new T.MeshBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0 })); water.rotation.x = -Math.PI / 2; s.add(water);
-    this.buildings();
+    this.buildings(); this.camp();
     this.hero.mesh = this.makeHero(); s.add(this.hero.mesh);
     for (const d of NPC_DEFS) this.addNpc(d);
     this.updateCamera(true);
@@ -120,40 +133,51 @@ export class World {
       const door = new T.Mesh(new T.BoxGeometry(0.7, 1.0, 0.1), new T.MeshStandardMaterial({ color: 0x3a2412 })); door.position.set(doorX, 0.5, doorZ + 0.5); g.add(door);
       const lb = this.label(text); lb.position.set(cx, h + 1.9, cz); g.add(lb); s.add(g); return g;
     };
-    mk(4, 23, 6, 25, 1.6, 0xe0d0b0, 0x8a4a2a, 'HOME', 5, 25); mk(9, 23, 11, 25, 1.6, 0xf0e0e0, 0xc03a3a, 'INN', 10, 25); mk(13, 23, 15, 25, 1.6, 0xe0e8f0, 0x3a6ac0, 'SHOP', 14, 25);
+    mk(4, 23, 6, 25, 1.6, 0xe0d0b0, 0x8a4a2a, 'FARM', 5, 25); mk(9, 23, 11, 25, 1.6, 0xf0e0e0, 0xc03a3a, 'INN', 10, 25); mk(13, 23, 15, 25, 1.6, 0xe0e8f0, 0x3a6ac0, 'ALCHEMIST', 14, 25);
     const tw = new T.Group(); tw.position.set(40, 0, 3.5);
     const base = new T.Mesh(new T.CylinderGeometry(2.8, 3.2, 5, 10), new T.MeshStandardMaterial({ color: 0x585866, roughness: 1 })); base.position.y = 2.5; base.castShadow = true; tw.add(base);
     const mid = new T.Mesh(new T.CylinderGeometry(1.8, 2.4, 4, 10), new T.MeshStandardMaterial({ color: 0x4a4a58, roughness: 1 })); mid.position.y = 7; mid.castShadow = true; tw.add(mid);
     const crystal = new T.Mesh(new T.OctahedronGeometry(1, 0), new T.MeshStandardMaterial({ color: 0x8a40d0, emissive: 0x8a40d0, emissiveIntensity: 1.2 })); crystal.position.y = 10.4; tw.add(crystal);
     const cl = new T.PointLight(0x9a50e0, 40, 22, 1.4); cl.position.y = 10.4; tw.add(cl);
     const door = new T.Mesh(new T.BoxGeometry(1.1, 1.8, 0.2), new T.MeshStandardMaterial({ color: 0x1a1020 })); door.position.set(0, 0.9, 2.1); tw.add(door);
-    const lb = this.label('TOWER', '#e0b0ff'); lb.position.set(0, 12.6, 0); tw.add(lb); this.crystal = crystal; this.crystalLight = cl; s.add(tw);
+    const lb = this.label('MOSS TOWER', '#e0b0ff'); lb.position.set(0, 12.6, 0); tw.add(lb); this.crystal = crystal; this.crystalLight = cl; s.add(tw);
   }
+  camp() {
+    const T = this.T, s = this.scene; this.flames = [];
+    for (const [x, z, c] of [[37.2, 12.6, 0x5a3a4a], [42.8, 12.8, 0x4a3a5a], [44.4, 10.2, 0x5a3a3a]]) { const t = new T.Mesh(new T.ConeGeometry(1.0, 1.5, 4), new T.MeshStandardMaterial({ color: c, roughness: 1 })); t.position.set(x, 0.75, z); t.rotation.y = Math.PI / 4; t.castShadow = true; s.add(t); }
+    const fire = new T.Group(); fire.position.set(40, 0, 12.8);
+    for (let i = 0; i < 3; i++) { const f = new T.Mesh(new T.ConeGeometry(0.16, 0.5, 5), new T.MeshBasicMaterial({ color: i === 1 ? 0xffd060 : 0xff7a20 })); f.position.set((i - 1) * 0.12, 0.3, 0); f.userData.ph = i * 2; fire.add(f); this.flames.push(f); }
+    const l = new T.PointLight(0xff8a3a, 6, 7, 1.6); l.position.y = 0.8; fire.add(l); s.add(fire); this.campFire = fire;
+    for (const [x, z] of [[36.6, 11.4], [45, 12]]) { const b = new T.Mesh(new T.BoxGeometry(0.1, 1.4, 0.1), new T.MeshStandardMaterial({ color: 0x3a2a1a })); b.position.set(x, 0.7, z); s.add(b); const fl = new T.Mesh(new T.PlaneGeometry(0.7, 0.45), new T.MeshBasicMaterial({ color: 0x6a2a8a, side: T.DoubleSide })); fl.position.set(x + 0.4, 1.15, z); s.add(fl); }
+  }
+  clearCamp() { if (this.campFire) { this.campFire.visible = false; } }
   setCrystal(state) { this.crystalState = state; const c = state === 'clean' ? 0x60e0a0 : 0x8a40d0; this.crystal.material.color.setHex(c); this.crystal.material.emissive.setHex(c); this.crystalLight.color.setHex(c); }
   makeHero() {
-    const T = this.T, g = new T.Group(), body = new T.Group(); g.add(body);
-    const cloak = new T.Mesh(new T.ConeGeometry(0.42, 1.1, 10), new T.MeshStandardMaterial({ color: 0x2b4a9a, roughness: 0.8 })); cloak.position.y = 0.55; cloak.castShadow = true; body.add(cloak);
-    const head = new T.Mesh(new T.SphereGeometry(0.24, 14, 12), new T.MeshStandardMaterial({ color: 0xf0c8a0 })); head.position.y = 1.28; head.castShadow = true; body.add(head);
-    const hair = new T.Mesh(new T.SphereGeometry(0.26, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshStandardMaterial({ color: 0x5a3a20 })); hair.position.y = 1.31; body.add(hair);
-    const scarf = new T.Mesh(new T.TorusGeometry(0.2, 0.06, 6, 12), new T.MeshStandardMaterial({ color: 0xd04040 })); scarf.rotation.x = Math.PI / 2; scarf.position.y = 1.05; body.add(scarf);
-    for (const sx of [-0.1, 0.1]) { const e = new T.Mesh(new T.SphereGeometry(0.035, 6, 6), new T.MeshBasicMaterial({ color: 0x101018 })); e.position.set(sx, 1.3, 0.22); body.add(e); }
-    g.userData.body = body; return g;
+    const T = this.T, g = new T.Group(); this.walkT = 0; this.look = 'male'; this.heroTex = sheetFrame(T, 'male', 0, 0);
+    const sp = new T.Sprite(new T.SpriteMaterial({ map: this.heroTex, transparent: true, alphaTest: 0.05, fog: false })); sp.center.set(0.5, 0.06); sp.scale.set(1.75, 1.75, 1); g.add(sp);
+    const sh = new T.Mesh(new T.CircleGeometry(0.34, 16), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; g.add(sh);
+    g.userData.body = sp; g.userData.sp = sp; return g;
   }
+  setLook(look) { if (look === this.look) return; this.look = look; this.heroTex = sheetFrame(this.T, look, 0, 0); this.hero.mesh.userData.sp.material.map = this.heroTex; this.hero.mesh.userData.sp.material.needsUpdate = true; }
   addNpc(d) {
     const T = this.T, n = { ...d, tx: d.x, tz: d.z, x: d.x, z: d.z, dir: d.face, removed: false, alert: null, done: false }; const g = new T.Group();
     if (d.kind === 'sign') {
       const post = new T.Mesh(new T.BoxGeometry(0.12, 0.8, 0.12), new T.MeshStandardMaterial({ color: 0x6a4a2a })); post.position.y = 0.4; g.add(post);
       const board = new T.Mesh(new T.BoxGeometry(0.8, 0.5, 0.1), new T.MeshStandardMaterial({ color: 0xc09a60 })); board.position.y = 0.95; board.castShadow = true; g.add(board);
+    } else if (d.kind === 'spot') {
+      const T2 = T, plant = new T2.Group();
+      for (let i = 0; i < 5; i++) { const l = new T2.Mesh(new T2.ConeGeometry(0.07, 0.5, 4), new T2.MeshStandardMaterial({ color: 0x4fbf4a })); l.position.set((i - 2) * 0.1, 0.25, ((i * 7) % 3 - 1) * 0.08); l.rotation.z = (i - 2) * 0.18; plant.add(l); }
+      const glow = new T2.Sprite(new T2.SpriteMaterial({ map: this.view.sparkTex, color: 0xb8ff90, transparent: true, opacity: 0.8, blending: T2.AdditiveBlending, depthWrite: false, fog: false })); glow.scale.set(0.9, 0.9, 1); glow.position.y = 0.55; plant.add(glow); n.glow = glow; g.add(plant);
     } else if (d.kind === 'alpha') {
-      const cid = 'earth_golem', b = this.view.buildCreature(cid, 'Alpha'); b.group.scale.setScalar(b.scale * 0.9); g.add(b.group); n.anim = b.anim; n.body = b.body; n.top = b.top;
+      const cid = 'earth_golem', b = this.view.buildCreature(cid, 'Alpha', { spriteId: 'earth_golem', is_player: false }); b.group.scale.setScalar(b.scale * 0.9); g.add(b.group); n.anim = b.anim; n.body = b.body; n.top = b.top;
       const ring = new T.Mesh(new T.RingGeometry(1.1, 1.3, 36), new T.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.8, side: T.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; g.add(ring); n.ring = ring;
       const lb = this.label('ALPHA', '#ffd060'); lb.position.y = 3.6; g.add(lb);
     } else {
-      const body = new T.Group(); g.add(body); n.body = body;
-      const robe = new T.Mesh(new T.ConeGeometry(0.4, 1.0, 9), new T.MeshStandardMaterial({ color: d.color || 0x888888, roughness: 0.8 })); robe.position.y = 0.5; robe.castShadow = true; body.add(robe);
-      const head = new T.Mesh(new T.SphereGeometry(0.23, 12, 10), new T.MeshStandardMaterial({ color: 0xf0c8a0 })); head.position.y = 1.2; head.castShadow = true; body.add(head);
-      if (d.hat) { const hat = new T.Mesh(new T.ConeGeometry(0.3, 0.35, 8), new T.MeshStandardMaterial({ color: d.hat })); hat.position.y = 1.5; body.add(hat); }
-      for (const sx of [-0.09, 0.09]) { const e = new T.Mesh(new T.SphereGeometry(0.03, 6, 6), new T.MeshBasicMaterial({ color: 0x101018 })); e.position.set(sx, 1.22, 0.2); body.add(e); }
+      const body = new T.Group(); g.add(body); n.body = body; n.row = -1;
+      n.tex = sheetFrame(T, d.look || 'male', 0, { s: 0, n: 1, e: 2, w: 3 }[d.face] || 0);
+      const sp = new T.Sprite(new T.SpriteMaterial({ map: n.tex, color: d.tint || 0xffffff, transparent: true, alphaTest: 0.05, fog: false })); sp.center.set(0.5, 0.06); const hh = d.small ? 1.3 : 1.75; sp.scale.set(hh, hh, 1); body.add(sp); n.sp = sp;
+      const sh = new T.Mesh(new T.CircleGeometry(0.34, 16), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; g.add(sh);
+      if (d.rotbound) { const aura = new T.Sprite(new T.SpriteMaterial({ map: this.view.sparkTex, color: 0x8a3ad0, transparent: true, opacity: 0.35, blending: T.AdditiveBlending, depthWrite: false, fog: false })); aura.scale.set(1.6, 1.6, 1); aura.position.y = 0.9; aura.position.z = -0.02; body.add(aura); }
     }
     const bubble = this.label('!', '#ffe060'); bubble.scale.set(0.7, 0.4, 1); bubble.position.y = 2.1; bubble.visible = false; g.add(bubble); n.bubble = bubble;
     g.position.set(n.x, 0, n.z); g.rotation.y = this.faceAngle(n.dir); s_add(this.scene, g); n.mesh = g; this.npcs.push(n); return n;
@@ -163,9 +187,8 @@ export class World {
   setLead(unit) {
     if (this.follower) { this.scene.remove(this.follower.group); this.follower = null; }
     this.lead = unit; if (!unit) return;
-    const b = this.view.buildCreature(unit.creature_id, ''); b.group.scale.setScalar(0.5 * (1 - 0.05 * unit.shrink_stacks)); b.group.position.set(this.hero.x, 0, this.hero.z + 1);
+    const b = this.view.buildCreature(unit.creature_id, '', unit); b.group.scale.setScalar(0.5 * (1 - 0.05 * unit.shrink_stacks)); b.group.position.set(this.hero.x, 0, this.hero.z + 1);
     this.follower = { ...b, fx: this.hero.x, fz: this.hero.z + (this.hero.dir === 'n' ? 1 : this.hero.dir === 's' ? -1 : 0), ph: Math.random() * 6 }; this.scene.add(b.group);
-    b.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   }
   teleport(x, z, dir = 's') { const h = this.hero; h.tx = h.x = x; h.tz = h.z = z; h.dir = dir; h.moving = false; this.trail = []; if (this.follower) { this.follower.fx = x; this.follower.fz = z + 1; } this.updateCamera(true); }
   tryMove(dir) {
@@ -181,8 +204,9 @@ export class World {
       h.p += dt / h.dur; const p = Math.min(1, h.p); h.x = h.from[0] + (h.to[0] - h.from[0]) * p; h.z = h.from[1] + (h.to[1] - h.from[1]) * p;
       if (p >= 1) { this.trail.unshift([h.from[0], h.from[1]]); this.trail.length = Math.min(this.trail.length, 3); h.tx = h.to[0]; h.tz = h.to[1]; h.x = h.tx; h.z = h.tz; h.moving = false; h.step++; if (this.hooks.onArrive) this.hooks.onArrive(h.tx, h.tz); }
     }
-    const m = h.mesh; m.position.set(h.x, 0, h.z); m.rotation.y = this.faceAngle(h.dir);
-    m.userData.body.position.y = h.moving ? Math.abs(Math.sin(h.p * Math.PI * 2)) * 0.08 : Math.sin(t * 2) * 0.01; m.userData.body.rotation.z = h.moving ? Math.sin(h.p * Math.PI * 2) * 0.06 : 0;
+    const m = h.mesh; m.position.set(h.x, 0, h.z);
+    if (h.moving) this.walkT += dt * (this.input.run ? 14 : 9); else this.walkT = 0;
+    setFrame(this.heroTex, h.moving ? 1 + (Math.floor(this.walkT) % 8) : 0, { s: 0, n: 1, e: 2, w: 3 }[h.dir]);
     const f = this.follower;
     if (f) {
       const tgt = this.trail[0] || [h.tx, h.tz + 1], tx = tgt[0], tz = tgt[1];
@@ -192,9 +216,11 @@ export class World {
     for (const n of this.npcs) {
       if (n.removed) continue; if (n.anim) for (const fn of n.anim) fn(t, 0); if (n.ring) n.ring.rotation.z = t;
       if (n.kind === 'alpha') n.mesh.position.y = Math.sin(t * 2) * 0.03;
-      n.mesh.rotation.y = this.faceAngle(n.dir); if (n.kind !== 'alpha') n.mesh.position.set(n.x, 0, n.z);
+      if (n.kind !== 'alpha') n.mesh.position.set(n.x, 0, n.z);
+      if (n.tex) { const row = { s: 0, n: 1, e: 2, w: 3 }[n.dir]; if (row !== n.row) { n.row = row; setFrame(n.tex, 0, row); } }
+      if (n.glow) n.glow.material.opacity = 0.55 + 0.3 * Math.sin(t * 3 + n.x);
     }
-    this.crystal.rotation.y = t * 0.8; this.crystal.position.y = 10.4 + Math.sin(t * 1.5) * 0.2;
+    for (const f of this.flames || []) f.scale.y = 1 + 0.3 * Math.sin(t * 9 + f.userData.ph); this.crystal.rotation.y = t * 0.8; this.crystal.position.y = 10.4 + Math.sin(t * 1.5) * 0.2;
     this.updateCamera(false, dt);
   }
   updateCamera(snap, dt = 0.016) {
