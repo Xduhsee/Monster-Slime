@@ -1,6 +1,6 @@
 import re
 parts=[]
-for f in ['data','sprites','engine','gfx','view3d','world','main']:
+for f in ['data','sprites','engine','farm','gfx','maps','view3d','world','places','main']:
     s=open(f'src/{f}.js').read()
     s=re.sub(r'^import .*$','',s,flags=re.M)
     s=re.sub(r'^export ','',s,flags=re.M)

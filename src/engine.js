@@ -71,14 +71,14 @@ export function skillScore(id) {
 export class Unit {
   constructor() {
     Object.assign(this, {
-      uid: 'u' + UID++, creature_id: '', name: '', element: '', line: '', is_player: false, is_hero: false,
+      uid: 'u' + UID++ + '_' + Math.floor(Math.random() * 1e6).toString(36), creature_id: '', name: '', element: '', line: '', is_player: false, is_hero: false,
       level: 1, xp: 0, max_hp: 1, hp: 1, max_mp: 0, mp: 0, attack: 1, defense: 1, magic: 1, speed: 1,
       skills: [], gauge: 0, downed: false, lost: false, downed_rounds_left: -1, focus: 0, guard: false,
       statuses: {}, stun_immune: 0, shrink_stacks: 0, rank: '', wave_cd: 0, gold_mult: 1, kos: 0, captured: false, known: [], pending: [], learn_log: [],
     });
   }
   static make(key, lvl, player) {
-    const c = DATA.creatures[key]; const u = new Unit();
+    const c = DATA.creatures[key]; const u = new Unit(); u.work = null; u.idle = 0; u.spd = 1; u.carry = 0;
     u.creature_id = key; u.name = c.stages ? (lvl >= (c.evolve_level || 99) ? c.stages[c.stages.length - 1] : c.stages[0]) : c.name; u.element = c.element; u.line = c.line; u.is_player = player; u.level = lvl;
     u.calcStats(); u.hp = u.max_hp; u.mp = u.max_mp; u.rebuildSkills(); return u;
   }
@@ -94,8 +94,8 @@ export class Unit {
   get spriteId() { const c = this.cdata; if (c.stages && !this.evolved && c.baby && !this.final) return c.baby; return c.sprite || this.creature_id; }
   stageName() { const c = this.cdata; return c.stages ? (this.evolved ? c.stages[c.stages.length - 1] : c.stages[0]) : c.name; }
   get active() { return !this.downed && !this.lost && !this.captured; }
-  toJSON() { return { id: this.creature_id, level: this.level, xp: this.xp, hp: this.hp, mp: this.mp, shrink: this.shrink_stacks, known: this.known, skills: this.skills, pending: this.pending, lost: this.lost, kos: this.kos }; }
-  static fromJSON(j) { const u = Unit.make(j.id, j.level, true); u.xp = j.xp; u.shrink_stacks = j.shrink; u.calcStats(); u.hp = Math.min(j.hp, u.max_hp); u.mp = Math.min(j.mp, u.max_mp); u.known = j.known; u.skills = j.skills; u.pending = j.pending; u.lost = j.lost; u.kos = j.kos; return u; }
+  toJSON() { return { uid: this.uid, work: this.work || null, idle: this.idle || 0, spd: this.spd, carry: this.carry || 0, id: this.creature_id, level: this.level, xp: this.xp, hp: this.hp, mp: this.mp, shrink: this.shrink_stacks, known: this.known, skills: this.skills, pending: this.pending, lost: this.lost, kos: this.kos }; }
+  static fromJSON(j) { const u = Unit.make(j.id, j.level, true); u.uid = j.uid || u.uid; u.work = j.work || null; u.idle = j.idle || 0; u.spd = j.spd == null ? 1 : j.spd; u.carry = j.carry || 0; u.xp = j.xp; u.shrink_stacks = j.shrink; u.calcStats(); u.hp = Math.min(j.hp, u.max_hp); u.mp = Math.min(j.mp, u.max_mp); u.known = j.known; u.skills = j.skills; u.pending = j.pending; u.lost = j.lost; u.kos = j.kos; return u; }
   get tameable() { const c = DATA.creatures[this.creature_id]; return c.tier === 1 && !this.rank; }
   hasStatus(id) { return id in this.statuses; }
   clearStatuses() { this.statuses = {}; this.stun_immune = 0; }

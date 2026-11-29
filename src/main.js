@@ -2,7 +2,7 @@
 import { DATA } from './data.js';
 import { Unit, Battle, C, effectiveness, statusLabel, xpNeeded, tameChance, tamerXpNeeded } from './engine.js';
 import { View, ELCOL } from './view3d.js';
-import { World, NPC_DEFS, START, INN_FRONT, zoneAt, pickWild } from './world.js';
+import { World, NPC_DEFS, START, zoneAt, pickWild } from './world.js';
 import { faceSrc, sprSrc, elIcon } from './gfx.js';
 
 const $ = (s) => document.querySelector(s);
@@ -29,27 +29,30 @@ let storyCtl = null, selLook = 'male';
 
 // ---------- game state ----------
 function newGame(name, diff, look) {
-  G = { name: name || 'Hero', diff, look: look || 'male', team: [], box: [], inv: { potion: 5, mp_tonic: 2, revive: 1, tame_1: 5 }, gold: 250, essence: 3, prisms: 2, tamerXp: 0, flags: { defeated: {}, boss: false, hints: {}, slot3: false, chain: { done: {} }, gathered: {}, outposts: {}, freed: {}, towerStage: 0, towerDone: false }, seen: [], tamed: [], steps: 0, grassCd: 3, repel: 0 };
+  G = { name: name || 'Hero', diff, look: look || 'male', team: [], box: [], inv: { potion: 5, mp_tonic: 2, revive: 1, tame_1: 5 }, gold: 250, essence: 3, prisms: 2, tamerXp: 0, farm: newFarm(), flags: { introDone: false, defeated: {}, boss: false, hints: {}, slot3: false, chain: { done: {} }, gathered: {}, outposts: {}, freed: {}, towerStage: 0, towerDone: false }, seen: [], tamed: [], steps: 0, grassCd: 3, repel: 0 };
   world.setLook(G.look); view.setHeroLook(G.look);
 }
 function migrate() {
   G.look = G.look || 'male'; G.repel = G.repel || 0; const f = G.flags; f.chain = f.chain || { done: {} }; f.gathered = f.gathered || {}; f.outposts = f.outposts || {}; f.freed = f.freed || {}; f.towerStage = f.towerStage || 0;
   if (f.boss && !f.towerDone) { f.towerDone = true; f.towerStage = 4; }
   for (const u of [...G.team, ...G.box]) if (!DATA.creatures[u.creature_id]) u.creature_id = 'fire_slime';
+  G.farm = migrateFarm(G.farm || newFarm()); if (f.introDone === undefined) f.introDone = true;
 }
 function tamerLevel() { let l = 1, xp = G.tamerXp; while (xp >= tamerXpNeeded(l) && l < 50) { xp -= tamerXpNeeded(l); l++; } return l; }
 function teamSlots() { return 2 + (G.flags.slot3 ? 1 : 0) + (tamerLevel() >= 10 ? 1 : 0) + (tamerLevel() >= 30 ? 1 : 0); }
 function gainTamerXp(n) { const before = tamerLevel(); G.tamerXp += n; return tamerLevel() > before ? tamerLevel() : 0; }
 const liveTeam = () => G.team.filter((u) => !u.lost);
 function markSeen(id, tamed) { if (!G.seen.includes(id)) G.seen.push(id); if (tamed && !G.tamed.includes(id)) G.tamed.push(id); }
-function save() { try { localStorage.setItem('summon3d_save', JSON.stringify({ ...G, team: G.team.map((u) => u.toJSON()), box: G.box.map((u) => u.toJSON()), pos: { x: world.hero.tx, z: world.hero.tz, dir: world.hero.dir } })); return true; } catch (e) { return false; } }
+function save() { try { localStorage.setItem('summon3d_save', JSON.stringify({ ...G, team: G.team.map((u) => u.toJSON()), box: G.box.map((u) => u.toJSON()), map: world.map, pos: { x: world.hero.tx, z: world.hero.tz, dir: world.hero.dir } })); return true; } catch (e) { return false; } }
 function hasSave() { try { return !!localStorage.getItem('summon3d_save'); } catch (e) { return false; } }
 function load() {
   try {
     const j = JSON.parse(localStorage.getItem('summon3d_save')); G = { ...j, team: j.team.map(Unit.fromJSON), box: j.box.map(Unit.fromJSON) };
     migrate(); world.setLook(G.look); view.setHeroLook(G.look);
     for (const id in G.flags.defeated) world.removeNpc(id); for (const id in G.flags.gathered) world.removeNpc(id); if (G.flags.towerDone) world.setCrystal('clean'); if (G.flags.freed.first_town) world.clearCamp();
-    world.teleport(j.pos.x, j.pos.z, j.pos.dir); return true;
+    const oldTown = !j.map && j.pos.x < 19;   // a save from before the town and farm were separate maps
+    if (oldTown) world.setMap('town', INN_FRONT.x, INN_FRONT.z, 's'); else world.setMap(j.map || 'over', j.pos.x, j.pos.z, j.pos.dir);
+    if (G.flags.introDone) world.removeNpc('mayor_farm'); farmView(); return true;
   } catch (e) { return false; }
 }
 
@@ -206,47 +209,31 @@ async function freeBriarhold() {
 
 // ---------- towns ----------
 async function enterInn() {
-  lock(); hintCard('town_save'); await say('Welcome to the Briarhold Inn! Rest your monsters, or manage the Monster Box.', 'Innkeeper');
+  hintCard('town_save'); await say('Welcome to the Briarhold Inn! Rest your monsters, or manage the Monster Box.', 'Innkeeper');
   for (;;) {
     const sc = shrinkCost(), i = await choose('What would you like?', ['Rest (free: HP and MP)', sc ? `Rest + restore shrunken slimes (${sc} Gold)` : 'Rest + restore shrunken slimes (nobody is shrunk)', 'Monster Box', 'Leave'], 'Innkeeper');
     if (i === 0) { healAll(); ui.beep(620, 0.2); await say('Your monsters are fully rested!', 'Innkeeper'); }
     else if (i === 1) { if (!sc) await say('Nobody needs that right now.', 'Innkeeper'); else if (G.gold < sc) await say('You can\'t afford that.', 'Innkeeper'); else { G.gold -= sc; healAll(true); ui.beep(620, 0.2); await say('All rested, and every slime is back to full size!', 'Innkeeper'); } }
-    else if (i === 2) { unlock(); await boxPanel(); lock(); }
+    else if (i === 2) { await boxPanel(); }
     else break;
   }
-  await say('Come back anytime!', 'Innkeeper'); world.teleport(INN_FRONT.x, INN_FRONT.z, 's'); unlock();
+  await say('Come back anytime!', 'Innkeeper');
 }
 function boxPanel() {
   return new Promise((resolve) => {
     const draw = () => {
-      const m = panel(`<h2>Monster Box <small>(Team ${G.team.length}/${teamSlots()} · Box ${G.box.length}/60)</small></h2><div class="cols"><div><h3>Team</h3>${G.team.map((u, i) => unitCard(u, G.team.length > 1 && !u.lost ? `<button data-d="${i}">Send to Box</button>` : '')).join('')}</div><div><h3>Box</h3>${G.box.map((u, i) => unitCard(u, G.team.length < teamSlots() ? `<button data-w="${i}">Add to Team</button>` : '')).join('') || '<p>The Box is empty.</p>'}</div></div><div class="row"><button id="cl">Done</button></div>`);
+      const m = panel(`<h2>Monster Box <small>(Team ${G.team.length}/${teamSlots()} · Box ${G.box.length}/60)</small></h2><div class="cols"><div><h3>Team</h3>${G.team.map((u, i) => unitCard(u, G.team.length > 1 && !u.lost ? `<button data-d="${i}">Send to Box</button>` : '')).join('')}</div><div><h3>Box</h3>${G.box.map((u, i) => unitCard(u, u.work ? `<small>Working: ${esc(siteName(u.work.site))} (${JOB_NAME[u.work.job]})</small>` : G.team.length < teamSlots() ? `<button data-w="${i}">Add to Team</button>` : '')).join('') || '<p>The Box is empty.</p>'}</div></div><div class="row"><button id="cl">Done</button></div>`);
       m.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; if (t.id === 'cl') { closePanel(); refreshLead(); resolve(); return; } closePanel(); if (t.dataset.d !== undefined) { const mu = G.team.splice(+t.dataset.d, 1)[0]; restBox(mu); G.box.push(mu); } else G.team.push(G.box.splice(+t.dataset.w, 1)[0]); draw(); };
     }; draw();
   });
 }
-const SHOP = ['potion', 'mp_tonic', 'revive', 'repel', 'tame_1', 'tame_2', 'tame_3', 'fire_flask', 'shock_bomb', 'hex_powder', 'snare_trap'];
-const price = (k) => Math.round(DATA.items[k].price * (G.flags.freed.first_town ? 1 : 1.2));
-async function enterShop() {
-  lock(); hintCard('town_stall'); await say(G.flags.freed.first_town ? 'Welcome to the Alchemist\'s stall. Briarhold is free; prices are fair again.' : 'Welcome to the Alchemist\'s stall. The Order\'s tax adds a fifth to everything. Free the Briar camp and it goes.', 'Alchemist'); unlock();
-  await new Promise((resolve) => {
-    const draw = () => {
-      const m = panel(`<h2>Shop <small>${G.gold} Gold</small></h2><div class="list">${SHOP.map((k) => { const it = DATA.items[k], have = G.inv[k] || 0, cap = it.max_carry || 10; return `<div class="li"><b>${it.name}</b> <small>owned ${have}/${cap}</small><small>${esc(it.desc)}</small><button data-buy="${k}" ${have >= cap || G.gold < price(k) ? 'disabled' : ''}>Buy · ${price(k)}g</button></div>`; }).join('')}</div><div class="row"><button id="cl">Leave</button></div>`);
-      m.onclick = (e) => { const t = e.target.closest('button'); if (!t || t.disabled) return; if (t.id === 'cl') { closePanel(); resolve(); return; } closePanel(); const k = t.dataset.buy; G.gold -= price(k); G.inv[k] = (G.inv[k] || 0) + 1; ui.beep(500, 0.08); draw(); };
-    }; draw();
-  });
-  world.teleport(14, 26, 's'); questTick();
-}
-async function enterHome() {
-  lock(); const i = await choose('Your family farm. It is ruined, but it is home.', ['Rest (free: HP and MP)', 'Save game', 'Leave']);
-  if (i === 0) { healAll(); ui.beep(620, 0.2); await say('You rest on the old farmhouse bed. Your team is fully rested.'); } else if (i === 1) { await say(save() ? 'Game saved.' : 'Could not save (storage blocked).'); }
-  world.teleport(5, 26, 's'); unlock();
-}
-
 // ---------- overworld events ----------
 world.hooks.onArrive = (x, z) => { if (mode === 'world') onArrive(x, z); };
 async function onArrive(x, z) {
   const t = world.tile(x, z);
-  if (t === 'i') return enterInn(); if (t === 's') return enterShop(); if (t === 'h') return enterHome(); if (t === 'w') return enterTower();
+  if (t === 'D') { const door = world.doors[`${x},${z}`]; if (door) return enterService(door); }
+  if (t === 'X') { const ex = world.exits[`${x},${z}`]; if (ex) return changeMap(ex); }
+  if (t === 'w') return enterTower();
   for (const n of world.npcs) if (world.sees(n)) return trainerChallenge(n);
   if (t === 'g') {
     G.steps++; hintCard('road_grass');
@@ -254,9 +241,14 @@ async function onArrive(x, z) {
     G.grassCd--; if (G.grassCd <= 0 && Math.random() < 0.15) { G.grassCd = 4; return wildEncounter(); }
   }
 }
+async function changeMap(ex) {
+  lock(); try { await transition(); world.setMap(ex.to, ex.x, ex.z, ex.dir); refreshLead(); refreshWorldHud(); if (ex.to === 'farm') farmView(); clearTransition(); toast(ex.msg || ''); } finally { unlock(); }
+}
 async function interact() {
   if (mode !== 'world' || locks > 0 || world.hero.moving) return;
-  const [fx, fz] = world.facingTile(), n = world.npcAt(fx, fz); if (!n) return;
+  const [fx, fz] = world.facingTile(), n = world.npcAt(fx, fz);
+  if (!n && world.map === 'farm' && world.tile(fx, fz) === 'o') { const i = plotAt(fx, fz); if (i >= 0) { lock(); try { await plotPanel(i); } finally { unlock(); } } return; }
+  if (!n) return;
   const face = { n: 's', s: 'n', e: 'w', w: 'e' }[world.hero.dir]; if (n.kind !== 'sign' && n.kind !== 'alpha') n.dir = face;
   lock(); try { await talk(n); } finally { unlock(); }
 }
@@ -264,6 +256,8 @@ const LINES = {
   villager1: ['The Shardrot Order came to Briarhold with sashes the colour of mould. They call themselves the Rotbound, and they call what they do to slimes "mercy".'],
   villager2: ['Out on the farm road nothing is lost for good: a downed monster comes round again at the Inn. Inside the tower, that stops being true.', 'Keep a Revive Charm handy!'],
   kid: ['My slime follows me everywhere! Yours does too, right? Mine says the tall grass is loud at night.'],
+  signW: ['WEST GATE: your farm. Plots, workshop and a bed. Build a little more of it each time you are in town.'],
+  signE: ['EAST GATE: the farm road, the Briar Trail and the Moss Tower. Tall grass ahead. Travel in pairs.'],
   sign1: ['FARM ROAD: tall grass ahead. Rotbound patrols on the road, and a camp past the middle. Travel in pairs.'],
   sign2: ['BRIAR TRAIL: north. The narrow pass is held by the Order.'],
   sign3: ['THE MOSS TOWER: the crystal within has gone dim. The Briar camp lies to the south of this lane.'],
@@ -287,7 +281,7 @@ const POST = {
   r5: ['The door is yours. Mind the roots. They do not forgive.'],
 };
 async function talk(n) {
-  if (n.id === 'mayor') {
+  if (n.id === 'mayor' || n.id === 'mayor_farm') {
     const f = G.flags;
     if (f.towerDone) await say(['The tower is quiet. The windows are open in Briarhold for the first time in a season.', 'The coast road is open now, if you are going. Something in Tidehaven is wrong, and the letters have stopped.'], 'Mayor Hale Penny');
     else if (f.freed.first_town) await say(['Briarhold is free, and nobody has said so aloud yet. Not until the tower is quiet.', `The Moss Tower is on the ridge. Four guardians wait inside, and you have cleared ${f.towerStage}.`], 'Mayor Hale Penny');
@@ -297,6 +291,7 @@ async function talk(n) {
   if (n.id === 'oldwoman') {
     if (G.flags.freed.first_town) await say(['Briar grows back, you know. Not the same, but alive. Plant the cutting where you sleep.', 'The tower will not be quiet until the Moss King is.'], 'Old Woman'); else await say(['Briar is the thing they grafted the rot onto. It grows back anyway.', 'Come and see me when the camp is gone.'], 'Old Woman'); return;
   }
+  if (n.kind === 'board') return builderBoard();
   if (n.kind === 'sign') return say(LINES[n.id], 'Sign');
   if (n.kind === 'npc') return say(LINES[n.id], n.name);
   if (n.kind === 'spot') {
@@ -381,7 +376,7 @@ async function alphaBattle() {
 async function blackout() {
   const half = Math.floor(G.gold / 2); G.gold -= half; healAll();
   if (!liveTeam().length) { const starter = Unit.make(G.starter || 'fire_slime', 5, true); G.team.push(starter); await say(['All your monsters are gone…', 'Mayor Hale Penny finds you and hands you a stray slime to help you start over.']); }
-  world.teleport(INN_FRONT.x, INN_FRONT.z, 's'); refreshLead();
+  world.setMap('town', INN_FRONT.x, INN_FRONT.z, 's'); refreshLead();
   await say(['Your team fell… You blacked out and woke up at the Inn.', `You lost ${half} Gold. Your monsters were healed.`]);
 }
 async function wildEncounter() {
@@ -414,12 +409,13 @@ async function finishBattle() {
   const result = b.result, won = result === 'win';
   const joined = [];
   for (const u of b.captured) { const r = joinTeam(u); joined.push({ u, ...r }); }
-  if (won) { G.gold += b.gold; G.essence += b.essence; G.prisms += b.prisms; }
+  const drops = {}; if (won) { G.gold += b.gold; G.essence += b.essence; G.prisms += b.prisms; for (const e of b.enemies) { if (b.captured.includes(e) || e.is_player) continue; boardKill(G.farm, e.element); for (const d of rollDrops(e)) { addMat(G.farm, d, 1); drops[d] = (drops[d] || 0) + 1; } } }
   let tl = 0; for (const j of joined) if (j.isNew) tl = gainTamerXp(40) || tl;
   for (const u of [...G.team, ...G.box]) while (u.pending.length) await learnPrompt(u, u.pending[0]);
   const lines = [];
   if (won) { lines.push(`<p class="drops">Victory! +${b.gold} Gold${b.essence ? `, +${b.essence} Essence` : ''}${b.prisms ? `, +${b.prisms} Prism` : ''}</p>`); for (const x of b.xp_log) lines.push(`<div class="xp">${dot(x.unit.element)}${esc(x.unit.name)} <b>+${x.gain} XP</b>${x.lv ? ` <em>Level up → ${x.unit.level}</em>` : ''}</div>`); }
   else if (result === 'fled') lines.push('<p>You got away safely.</p>'); else if (result === 'lose') lines.push('<p class="bad">Your team has fallen…</p>');
+  if (Object.keys(drops).length) lines.push(`<div class="xp">Materials: ${Object.entries(drops).map(([k, n]) => `${n} ${esc(matName(k))}`).join(', ')}</div>`);
   for (const j of joined) lines.push(`<div class="xp">${dot(j.u.element)}<b>${esc(j.u.name)}</b> (Lv${j.u.level}) joined ${j.where === 'team' ? 'your team' : 'the Monster Box (team is full)'}!${j.isNew ? ' <em>New species logged · +40 tamer XP</em>' : ''}</div>`);
   for (const u of b.lost_units) lines.push(`<div class="xp bad">${esc(u.name)} was lost forever.</div>`);
   for (const u of [...G.team, ...G.box]) if (u.evolvedFrom) { lines.push(`<div class="xp">${thumb(u.spriteId)}<b>${esc(u.evolvedFrom)}</b> evolved into <b>${esc(u.name)}</b>!</div>`); u.evolvedFrom = null; }
@@ -559,8 +555,8 @@ function autoAct() {
 // ---------- title, intro, starter ----------
 function show(id) { for (const s of document.querySelectorAll('.screen')) if (s.id !== 'hud') s.classList.toggle('on', s.id === id); }
 function refreshWorldHud() {
-  const z = zoneAt(world.hero.tx, world.hero.tz); $('#zone').textContent = z.name;
-  $('#winfo').innerHTML = `${esc(G.name)} · Tamer Lv ${tamerLevel()} · <b>${G.gold}</b> Gold${G.repel ? ` · Repel ${G.repel}` : ''}`; refreshQuest();
+  $('#zone').textContent = world.map === 'over' ? zoneAt(world.hero.tx, world.hero.tz).name : world.rec.name;
+  $('#winfo').innerHTML = `${esc(G.name)} · Tamer Lv ${tamerLevel()} · <b>${G.gold}</b> Gold${G.repel ? ` · Repel ${G.repel}` : ''}${world.map !== 'over' ? ` · ${SEASONS[seasonOf(G.farm.day)]} ${dayOfSeason(G.farm.day)} (day ${G.farm.day})` : ''}`; refreshQuest();
   $('#wteam').innerHTML = liveTeam().slice(0, 5).map((u) => `<div class="wt">${dot(u.element)}<span>${esc(u.name.split(' ')[0])} <small>Lv${u.level}</small></span>${bar(u.hp, u.max_hp)}</div>`).join('');
 }
 setInterval(() => { if (mode === 'world' && G) refreshWorldHud(); }, 400);
@@ -601,7 +597,12 @@ function buildStarter() {
 }
 async function startAdventure(fresh) {
   show('none'); mode = 'world'; view.mode = 'world'; view.layer.style.display = 'none'; $('#whud').style.display = 'block'; locks = 0; world.locked = false; refreshLead(); refreshWorldHud();
-  if (fresh) { world.teleport(START.x, START.z, 'e'); lock(); mode = 'world'; await say([`${G.team[0].name} joins you!`, 'I am Hale Penny, Mayor of Briarhold. Take these supplies: 5 Taming Charms, 5 Potions and a Revive Charm. And 250 Gold to start.', 'The Shardrot Order has our road, our camp and our tower door. Press Esc and open the Journal for your first step: find Tamer Wren on the farm road.', 'Your monster follows you wherever you go. Tall grass hides wild monsters: weaken them, then tame them.'], 'Mayor Hale Penny'); G.flags.hints.mayor1 = true; unlock(); }
+  if (!fresh) { if (G.flags.introDone) world.removeNpc('mayor_farm'); farmView(); }
+  if (fresh) {
+    world.setMap('farm', 19, 9, 's'); farmView(); lock(); mode = 'world';
+    await say([`${G.team[0].name} joins you!`, 'I am Hale Penny, Mayor of Briarhold. Welcome to your farm. It is not much yet: a house, two plots of briar-choked soil, and a lot of lots.', 'Take these supplies: 5 Taming Charms, 5 Potions and a Revive Charm. And 250 Gold to start.', 'Your farm is rebuilt with blueprints, Gold and materials. The General stall in town sells the blueprints. The south gate leads to Briarhold; the shops and the Inn are there.', 'The Shardrot Order has our road, our camp and our tower door. Press Esc and open the Journal for your first step: find Tamer Wren on the farm road, east of town.', 'Your monster follows you wherever you go. Tall grass hides wild monsters: weaken them, then tame them.'], 'Mayor Hale Penny');
+    G.flags.hints.mayor1 = true; G.flags.introDone = true; world.removeNpc('mayor_farm'); unlock();
+  }
   refreshQuest();
 }
 
@@ -635,4 +636,4 @@ buildLooks(); $('#newgame').onclick = beginNew;
 $('#cont').onclick = () => { if (load()) { startAdventure(false); } else toast('No save found.'); };
 $('#cont').style.display = hasSave() ? 'inline-block' : 'none';
 show('title'); mode = 'title';
-window.__game = { startBattle, Unit, questTick, journalPanel, freeBriarhold, story, wildEncounter, blackout, save, load, trainerChallenge, alphaBattle, enterTower, enterInn, enterShop, openMenu, teamPanel, bagPanel, logPanel, boxPanel, get G() { return G; }, get battle() { return b; }, get mode() { return mode; }, world, view, setAuto(v) { auto = v; }, say, G_: () => G };
+window.__game = { enterService, plotPanel, sitePanel, builderBoard, sleepNight, farmView, changeMap, startBattle, Unit, questTick, journalPanel, freeBriarhold, story, wildEncounter, blackout, save, load, trainerChallenge, alphaBattle, enterTower, enterInn, openMenu, teamPanel, bagPanel, logPanel, boxPanel, get G() { return G; }, get battle() { return b; }, get mode() { return mode; }, world, view, setAuto(v) { auto = v; }, say, G_: () => G };
