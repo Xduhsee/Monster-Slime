@@ -52,8 +52,8 @@ label{margin-right:12px}
 #slimes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
 .sc{display:flex;flex-direction:column;gap:4px;text-align:left;border-color:var(--c);padding:10px}.sc:hover{background:#2a2650!important;box-shadow:0 0 12px var(--c)}.sc .blob{width:34px;height:26px;border-radius:50% 50% 40% 40%;background:var(--c);box-shadow:0 0 12px var(--c)}.sc small{opacity:.8}.sc span{font-size:11px;opacity:.75}.sc .mu{color:#ffd35a;opacity:1}
 #whud{display:none;position:fixed;inset:0;pointer-events:none;z-index:1}
-#wtop{position:absolute;top:10px;left:12px;background:rgba(10,8,20,.75);border:1px solid #333;border-radius:8px;padding:6px 12px}#zone{font-weight:700;font-size:16px}#winfo{font-size:12px;opacity:.85}
-#wteam{position:absolute;top:10px;right:12px;display:grid;gap:4px;width:190px}.wt{background:rgba(10,8,20,.75);border:1px solid #333;border-radius:8px;padding:4px 8px;font-size:12px}.wt .bar{height:5px}
+#wleft{position:absolute;top:calc(10px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:calc(100vw - 230px)}#wtop{background:rgba(10,8,20,.75);border:1px solid #333;border-radius:8px;padding:6px 12px}#zone{font-weight:700;font-size:16px}#winfo{font-size:12px;opacity:.85}
+#wteam{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));display:grid;gap:4px;width:190px}.wt{background:rgba(10,8,20,.75);border:1px solid #333;border-radius:8px;padding:4px 8px;font-size:12px}.wt .bar{height:5px}
 #whelp{position:absolute;bottom:8px;left:12px;font-size:11px;opacity:.6}
 #dlg{display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:min(760px,92vw);background:rgba(14,12,26,.96);border:2px solid #8a80ff;border-radius:12px;padding:14px 18px 16px;z-index:6;cursor:pointer}#dlg.on{display:block}
 #dlg .who{font-weight:800;color:#ffd35a;margin-bottom:4px}#dlg .txt{font-size:16px;min-height:44px;white-space:pre-wrap}#dlg .more{text-align:right;opacity:.6;animation:bl 1s infinite}@keyframes bl{50%{opacity:0}}
@@ -120,7 +120,7 @@ button.primary{background:linear-gradient(#5a9a4a,var(--green));color:#fff;borde
 .ft .arr{font-size:.7em;margin-right:2px}.ft .arr.up{color:#7dff7a}.ft .arr.dn{color:#ff9a8a}.ft.strong{color:#ffd040}
 .uc img.ico,.dot+img{vertical-align:-3px}.uc .ei,.li .ei{width:16px;height:16px;vertical-align:-3px;margin-right:3px}
 #touch button{background:rgba(234,217,174,.7);border:3px solid rgba(122,90,44,.9);color:var(--ink)}#tA{background:rgba(63,107,58,.85)!important;color:#fff}
-#quest{position:absolute;top:70px;left:12px;max-width:290px;background:linear-gradient(var(--parch),var(--parch2));border:2px solid var(--edge);border-radius:8px;padding:6px 10px;font-size:12px;pointer-events:none}
+#quest{position:static;max-width:290px;background:linear-gradient(var(--parch),var(--parch2));border:2px solid var(--edge);border-radius:8px;padding:6px 10px;font-size:12px;pointer-events:none}
 #quest b{color:var(--green2);display:block}#quest:empty{display:none}
 #story{display:none;position:fixed;inset:0;z-index:7;background:radial-gradient(circle at 50% 40%,#2a3a2a,#07100a);cursor:pointer;align-items:center;justify-content:center;flex-direction:column;padding:18px}
 #story.on{display:flex}#story .pg{max-width:680px;width:100%;background:linear-gradient(var(--parch),var(--parch2));border:4px solid var(--edge);border-radius:10px;padding:22px 26px;box-shadow:inset 0 0 0 2px #f6ebc8,0 10px 40px #000;animation:pgin .6s ease-out}
@@ -134,7 +134,7 @@ button.primary{background:linear-gradient(#5a9a4a,var(--green));color:#fff;borde
 .sc b{display:flex;align-items:center;gap:5px}.sc b img{width:18px;height:18px}.sc .mu{color:#2a7a30}
 .jrnl .st{padding:6px 8px;margin:4px 0;border:2px solid #b9985a;border-radius:6px;background:#f3e6c0}.jrnl .st.done{opacity:.6;border-color:#6a9a5a}.jrnl .st.done b:before{content:"✔ ";color:#2a7a30}.jrnl .st.lock{opacity:.45}.jrnl .st small{display:block;color:var(--ink2)}
 .sprthumb{width:40px;height:40px;image-rendering:pixelated;vertical-align:middle;margin-right:6px}
-@media (pointer:coarse),(max-width:900px){#dlg .face{width:56px;height:56px}#quest{top:56px;max-width:200px;font-size:11px}#story .tx{font-size:16px}}
+@media (pointer:coarse),(max-width:900px){#dlg .face{width:56px;height:56px}#quest{max-width:200px;font-size:11px}#wleft{max-width:calc(100vw - 190px)}#wtop{padding:4px 10px}#winfo{font-size:11px}#zone{font-size:14px}#story .tx{font-size:16px}}
 .tabs{display:flex;gap:6px;margin:8px 0}.tabs button{padding:5px 12px}.tabs button.on{background:var(--edge);color:#fff}.okc{color:#2a6a2a}.need{color:#a02020}.li2{padding:5px 0;border-bottom:1px solid rgba(90,60,30,.25);line-height:1.4}.card h3{margin:12px 0 4px}
 </style></head><body>
 <div id="stage"></div>
@@ -151,7 +151,7 @@ button.primary{background:linear-gradient(#5a9a4a,var(--green));color:#fff;borde
   <div class="row"><button id="newgame" class="primary">New adventure</button><button id="cont">Continue</button></div>
   <div class="sub">Pick a starter slime, free Briarhold from the Shardrot Order, and climb the Moss Tower. Arrow keys / WASD to move, Space to talk, Esc for the menu. On a tablet, use the on-screen pad.</div></div></div>
 <div id="starter" class="screen"><div class="card wide"><h2>Choose your first partner</h2><div class="sub">A slime of any element. It starts at level 5 and follows you around. Tower 1 is Nature: Fire and Wind hit it hard.</div><div id="slimes"></div></div></div>
-<div id="whud"><div id="wtop"><div id="zone"></div><div id="winfo"></div></div><div id="quest"></div><div id="wteam"></div><div id="whelp">Arrows/WASD move · Shift run · Space talk · Esc menu</div></div>
+<div id="whud"><div id="wleft"><div id="wtop"><div id="zone"></div><div id="winfo"></div></div><div id="quest"></div></div><div id="wteam"></div><div id="whelp">Arrows/WASD move · Shift run · Space talk · Esc menu</div></div>
 <div id="touch"><div id="dpad"><button data-d="n" class="up">▲</button><button data-d="w" class="lf">◀</button><button data-d="e" class="rt">▶</button><button data-d="s" class="dn">▼</button></div><div id="tbtn"><button id="tA">A</button><button id="tR">Run</button><button id="tM">Menu</button></div></div>
 <div id="dlg"></div><div id="story"></div><div id="toast"></div><div id="flash"></div>
 <div id="modal"></div>
